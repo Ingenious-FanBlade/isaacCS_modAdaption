@@ -60,6 +60,7 @@ flowchart TB
 | GitHub Actions | 处理认领命令、执行 task-gate 与各项检查、定时释放过期认领、解锁下游任务、生成看板数据 |
 | Ruleset 与 CODEOWNERS | 主干的必需检查、维护者审批、只允许 squash 合并 |
 | IsaacCS 适配开发包 | 随 IsaacCS 发版：SDK、离线声明检查器、场景运行器 Mod、比较器。适配仓库用 `isaaccs.version` 固定版本 |
+| IsaacCS 管理器 | 在玩家本机对原 Mod 打接线补丁，启动时检查补丁是否仍在，提供还原原版 |
 | 网站 | 静态站点，读取 Actions 生成的 `data.json` 展示进度；认领按钮跳转到对应 issue |
 
 ### 任务即代码
@@ -73,8 +74,8 @@ isaaccs.version                         固定依赖的 IsaacCS 适配开发包�
 tasks/<mod>/<task>.yml                  任务定义（拆分 agent 产出，维护者审批）
 analysis/<mod>.yml                      分析事实表与接线点清单
 upstream/<mod>.lock                     原 Mod 的创意工坊 ID 与版本
-patches/<mod>/NNN-<name>.patch          接线补丁序列
-adapters/<mod>/main.lua                 骨架：引入 SDK、Declare、按固定顺序 include 功能文件
+patches/<mod>/NNN-<name>.patch          接线补丁序列，由管理器在玩家本机打上
+adapters/<mod>/main.lua                 兼容 Mod 骨架：引入 SDK、与原 Mod 会合、按固定顺序加载功能文件
 adapters/<mod>/features/<feature>.lua   一个功能任务对应一个文件
 adapters/<mod>/scenarios/<feature>.lua  该任务的 E2E 场景
 tests/<mod>/<feature>_spec.lua          拆分时生成的规格测试，实现者只读
@@ -86,10 +87,49 @@ tools/                                  补丁应用、校验、打包脚本
 - 握手要求两端声明逐字一致，版本号在发版时统一修改，单个 PR 不改。
 - `tasks/`、`.github/`、`tools/` 和骨架属于维护者文件，由 CODEOWNERS 管理，不进入任何任务的范围。
 
-### 打包
+### 打包与分发
 
-- 不需要补丁的 Mod：打成独立的兼容 Mod，只调用公开 API。
-- 需要补丁的 Mod：原 Mod 加补丁加适配文件，打成一个已声明的 Mod，版本号加后缀，例如 `1.2.0+isaaccs.1`。玩家装错版本时握手会明确拒绝，不会出现隐蔽的不同步。
+所有适配都以兼容 Mod 的形式分发，发布包只含我们自己写的代码，不含原 Mod 的任何文件。需要接线的 Mod，由 IsaacCS 管理器在玩家本机对玩家自己订阅的原版就地打补丁。
+
+| 部分 | 内容 | 到达玩家的方式 |
+| --- | --- | --- |
+| 兼容 Mod | 声明、意图、钩子实现 | 与联机模组一起放在发布包里 |
+| 接线补丁 | 原 Mod 的改动差异，以及 `metadata.xml` 的版本后缀 | 管理器在玩家本机对原版就地打上 |
+
+**会合**：兼容 Mod 与打过补丁的原 Mod 加载顺序不确定。双方都在加载期把自己登记到全局表，后加载的一方调用绑定函数。DLL 的加载期检查（`native.loading`）在全部 Mod 加载完成前对任何 Mod 对象都放行，兼容 Mod 也可以在原 Mod 的对象上声明，所以无论谁先加载，声明都在加载期完成。原 Mod 一侧的登记见下文“接线示例”，兼容 Mod 一侧如下：
+
+```lua
+-- adapters/examplemod/main.lua：兼容 Mod 骨架（维护者文件）
+local IsaacCS = include("isaaccs_sdk")
+local compat = RegisterMod("IsaacCS 适配：examplemod", 1)
+IsaacCS.Declare(compat, "1.0.0")                -- 兼容 Mod 自身也有 main.lua，必须声明
+
+local features = {                              -- 固定顺序，决定声明序号
+  include("features.shop_ui"),
+}
+
+local function bind(mod, H)
+  IsaacCS.Declare(mod, "1.0.0")                 -- 为原 Mod 声明
+  for _, f in ipairs(features) do f(mod, H) end
+end
+
+ISAACCS_ADAPTERS = ISAACCS_ADAPTERS or {}
+ISAACCS_ADAPTERS.examplemod = bind
+local t = ISAACCS_TARGETS and ISAACCS_TARGETS.examplemod
+if t then bind(t.mod, t.hooks) end             -- 原 Mod 已先加载
+```
+
+- **没打补丁时**：原 Mod 不会登记，兼容 Mod 不为它声明。原 Mod 按未声明处理，握手拒绝，并在大厅显示它的名字。
+- **补丁版本不一致时**：补丁把原 Mod `metadata.xml` 的版本改成 `1.2.0+isaaccs.1` 这样的形式。握手比较版本字符串，会指出差异。
+- **不需要接线的 Mod**：兼容 Mod 同样要在加载期拿到原 Mod 的 mod 对象，但没有补丁替它登记，办法待定（见“已定事项与待定事项”）。
+
+**管理器的职责**
+
+- 打补丁前核对玩家的原版与 `upstream/<mod>.lock` 记录的版本一致。不一致时提示“该 Mod 已更新，适配尚未跟进”，该 Mod 暂时不能联机，单机不受影响。
+- 打补丁前备份将被修改的文件，提供“还原原版”。
+- 每次启动检查补丁是否仍在。Steam 更新原版会覆盖已打补丁的文件，此时重新打；打不上按第一条处理。
+- 补丁就地修改原版，Mod 目录名不变，原版的存档和设置保留。
+- 原作者把接线合入原版后，该 Mod 不再需要补丁，只分发兼容 Mod。
 
 ## 任务生命周期与认领
 
@@ -198,7 +238,7 @@ end)
 
 ```lua
 local H = {}
-mod.IsaacCSHooks = H
+mod.IsaacCSHooks = H                             -- 原 Mod 的其他文件经由 mod 取用钩子表
 function H.buy(p, slot)                          -- 原逻辑原样抽出，加上返回值
   local item = shop[slot]
   if item and p:GetNumCoins() >= item.price then
@@ -214,17 +254,24 @@ mod:AddCallback(ModCallbacks.MC_POST_RENDER, function()
   end
   drawShop()
 end)
+
+-- 会合（实际放在 001 号补丁、main.lua 末尾）：登记原 Mod；兼容 Mod 已先加载时立即绑定
+ISAACCS_TARGETS = ISAACCS_TARGETS or {}
+ISAACCS_TARGETS.examplemod = { mod = mod, hooks = H }
+if ISAACCS_ADAPTERS and ISAACCS_ADAPTERS.examplemod then ISAACCS_ADAPTERS.examplemod(mod, H) end
 ```
 
-适配文件放在功能任务自己的文件里：
+功能任务的文件导出一个绑定函数，由兼容 Mod 骨架在会合时调用：
 
 ```lua
-local H = mod.IsaacCSHooks
-IsaacCS.Intent(mod, "buy", {
-  args = { struct = { slot = "int" } },
-  handler = function(player, a) return H.buy(player, a.slot) end,  -- 在 Host 上用发起者的身体执行
-})
-H.requestBuy = function(slot) IsaacCS.SendIntent(mod, "buy", { slot = slot }) end
+-- adapters/examplemod/features/shop_ui.lua
+return function(mod, H)
+  IsaacCS.Intent(mod, "buy", {
+    args = { struct = { slot = "int" } },
+    handler = function(player, a) return H.buy(player, a.slot) end,  -- 在 Host 上用发起者的身体执行
+  })
+  H.requestBuy = function(slot) IsaacCS.SendIntent(mod, "buy", { slot = slot }) end
+end
 ```
 
 `menuOpen`、`cursor` 是 UI 自己的状态，按 mod-api 8.3 节留在本地，不声明。单机时 `SendIntent` 立即执行，同一份代码在单机、Host、客机三种模式下都能运行。
@@ -239,6 +286,7 @@ H.requestBuy = function(slot) IsaacCS.SendIntent(mod, "buy", { slot = slot }) en
 ### 补丁的格式与管理
 
 - `upstream/<mod>.lock` 固定原 Mod 的版本，改动以 `patches/<mod>/NNN-<name>.patch` 的序列保存，仓库里只有改动的几行和上下文。
+- 001 号补丁固定做两件事：在 `main.lua` 末尾加入会合登记；给 `metadata.xml` 的版本加上 `+isaaccs.N` 后缀。之后的补丁才是各处接线。
 - `tools/` 提供两个命令：在固定版本上按顺序打全部补丁、得到工作目录；把当前任务的改动导出为补丁。
 - CI 校验补丁能在固定版本上按顺序打上。原 Mod 更新后补丁打不上会直接失败，此时开一个"同步上游"任务。
 - 接线任务受 Mod 级锁约束，同一 Mod 的补丁按顺序产生，不会互相冲突。
@@ -246,6 +294,7 @@ H.requestBuy = function(slot) IsaacCS.SendIntent(mod, "buy", { slot = slot }) en
 ### 授权
 
 - 创意工坊上没有声明许可证的 Mod 默认保留版权，订阅协议不允许把代码转发到 GitHub。放入源码前先征得作者同意。
+- 发布包不含原 Mod 的任何文件。仓库保存的、管理器下发的都只是补丁，即改动的几行和少量上下文。
 - 原作者有公开仓库时，用 git submodule 指向原仓库的某个提交。
 - 优先把接线补丁提交给原作者。带无操作默认实现的钩子不改变原有行为，作者更容易接受；合并后这个 Mod 的补丁即可删除。
 
@@ -258,8 +307,8 @@ H.requestBuy = function(slot) IsaacCS.SendIntent(mod, "buy", { slot = slot }) en
 | 类别 | 判定 | 处理 |
 | --- | --- | --- |
 | 纯内容 Mod | 没有 `main.lua` | 不生成任务 |
-| 可直接适配 | 客机绘制需要的状态都能从公开位置访问，不需要运行时接口 | 生成功能任务，打包为独立兼容 Mod |
-| 需要接线 | 需要运行时接口，或需要暴露 local 状态 | 先生成接线任务，功能任务依赖它 |
+| 可直接适配 | 客机绘制需要的状态都能从公开位置访问，不需要运行时接口 | 生成功能任务，只分发兼容 Mod |
+| 需要接线 | 需要运行时接口，或需要暴露 local 状态 | 先生成接线任务，功能任务依赖它；补丁由管理器在玩家本机打上 |
 | 需上游配合 | 作者不同意放入源码，或所需改动超出接线范围 | 标为 `needs-upstream`，不派发 |
 
 ### 第 1 步：分析事实表
@@ -416,6 +465,7 @@ return {
 | agent 认领身份 | 操作者的账号加 `agent` 标签 |
 | 场景运行器与比较器 | 放在 IsaacCS 本体，随适配开发包发布 |
 | 修改原 Mod 的原则 | 补丁只做接线，逻辑放在适配文件 |
+| 适配的分发方式 | 兼容 Mod 加本机补丁，发布包不含原 Mod 的文件 |
 | 测试放行标准 | 合并前必须通过实机 E2E，单元测试不能替代 |
 
 ### 待定
@@ -423,6 +473,8 @@ return {
 - [ ] 原 Mod 源码的放置方式：只放补丁、用 submodule 指向原仓库，还是征得同意后放入。可以按 Mod 分别决定。
 - [ ] 原 Mod 源码如何提供给 CI。fork PR 没有 secrets，创意工坊内容一般需要拥有游戏的账号才能下载。
 - [ ] IsaacCS 仓库是否公开。它决定适配开发包的分发方式。
+- [ ] 不需要接线的兼容 Mod 如何在加载期拿到原 Mod 的 mod 对象。可选做法：核实 Isaac 的 Mod 加载顺序；或者所有适配都带一个只做会合登记的最小补丁。
+- [ ] 游戏何时把创意工坊的 Mod 文件同步到 `mods` 目录，以及 Steam 更新时是否覆盖已打补丁的文件，需要实测。
 - [ ] 拆分上限与下限的初始值，待手工拆完 2–3 个 Mod 后校准。
 - [ ] 认领上限（暂定 2 个）、提醒与释放天数（暂定 5 天与 7 天）。
 - [ ] 首次贡献者是否只能认领 `size: S` 的任务。
@@ -447,4 +499,4 @@ flowchart TB
   class P1 keep
 ```
 
-前三个阶段的实机 E2E 由维护者手动执行；"合并前必须通过实机 E2E"的要求从阶段 1 起就生效。
+前三个阶段的实机 E2E 由维护者手动执行；"合并前必须通过实机 E2E"的要求从阶段 1 起就生效。需要接线的适配第一次发布给玩家之前，管理器必须先支持本机打补丁、检查与还原。
