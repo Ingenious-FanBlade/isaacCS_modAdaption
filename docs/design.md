@@ -73,9 +73,9 @@ flowchart TB
 isaaccs.version                         固定依赖的 IsaacCS 适配开发包版本
 tasks/<mod>/<task>.yml                  任务定义（拆分 agent 产出，维护者审批）
 analysis/<mod>.yml                      分析事实表与接线点清单
-upstream/<mod>.lock                     原 Mod 的创意工坊 ID 与版本
+upstream/<mod>.lock                     原 Mod 的创意工坊 ID、目录名与版本
 patches/<mod>/NNN-<name>.patch          接线补丁序列，由管理器在玩家本机打上
-adapters/<mod>/main.lua                 兼容 Mod 骨架：引入 SDK、与原 Mod 会合、按固定顺序加载功能文件
+adapters/<mod>/main.lua                 兼容 Mod 骨架：引入 SDK、用 WhenModLoaded 取得原 Mod、按固定顺序加载功能文件
 adapters/<mod>/features/<feature>.lua   一个功能任务对应一个文件
 adapters/<mod>/scenarios/<feature>.lua  该任务的 E2E 场景
 tests/<mod>/<feature>_spec.lua          拆分时生成的规格测试，实现者只读
@@ -98,7 +98,7 @@ work/                                   本地工作目录，原版加全部补�
 | 兼容 Mod | 声明、意图、钩子实现 | 与联机模组一起放在发布包里 |
 | 接线补丁 | 原 Mod 的改动差异，以及 `metadata.xml` 的版本后缀 | 管理器在玩家本机对原版就地打上 |
 
-**会合**：兼容 Mod 与打过补丁的原 Mod 加载顺序不确定。双方都在加载期把自己登记到全局表，后加载的一方调用绑定函数。DLL 的加载期检查（`native.loading`）在全部 Mod 加载完成前对任何 Mod 对象都放行，兼容 Mod 也可以在原 Mod 的对象上声明，所以无论谁先加载，声明都在加载期完成。原 Mod 一侧的登记见下文“接线示例”，兼容 Mod 一侧如下：
+**取得原 Mod 的 mod 对象**：兼容 Mod 要在原 Mod 的 mod 对象上声明，但原 Mod 通常把这个对象存在 local 变量里，两者的加载先后也不确定。为此 IsaacCS 新增 `IsaacCS.WhenModLoaded(目录名, fn)`（api 2，见 IsaacCS 的 `docs/mod-api.md` 4.3 节，尚未实施）。联机层早于任何 Mod 加载，包装 `RegisterMod`，按目录名记下每个 Mod 的对象；等全部 Mod 的 `main.lua` 执行完、加载期结束之前，再调用 `fn`。需要接线和不需要接线的 Mod 都用这个接口，原 Mod 一侧不需要任何登记代码。
 
 ```lua
 -- adapters/examplemod/main.lua：兼容 Mod 骨架（维护者文件）
@@ -110,20 +110,19 @@ local features = {                              -- 固定顺序，决定声明�
   include("features.shop_ui"),
 }
 
-local function bind(mod, H)
+-- 目录名取自 upstream/examplemod.lock
+IsaacCS.WhenModLoaded("examplemod", function(mod)
+  local H = mod.IsaacCSHooks                    -- 001 号补丁挂上的钩子表
+  if H == nil then return end                   -- 补丁没打上：不声明，握手时按未声明提示
   IsaacCS.Declare(mod, "1.0.0")                 -- 为原 Mod 声明
   for _, f in ipairs(features) do f(mod, H) end
-end
-
-ISAACCS_ADAPTERS = ISAACCS_ADAPTERS or {}
-ISAACCS_ADAPTERS.examplemod = bind
-local t = ISAACCS_TARGETS and ISAACCS_TARGETS.examplemod
-if t then bind(t.mod, t.hooks) end             -- 原 Mod 已先加载
+end)
 ```
 
-- **没打补丁时**：原 Mod 不会登记，兼容 Mod 不为它声明。原 Mod 按未声明处理，握手拒绝，并在大厅显示它的名字。
+- **没打补丁时**：`mod.IsaacCSHooks` 不存在，兼容 Mod 不为原 Mod 声明。原 Mod 按未声明处理，握手拒绝，并在大厅显示它的名字。
 - **补丁版本不一致时**：补丁把原 Mod `metadata.xml` 的版本改成 `1.2.0+isaaccs.1` 这样的形式。握手比较版本字符串，会指出差异。
-- **不需要接线的 Mod**：兼容 Mod 同样要在加载期拿到原 Mod 的 mod 对象，但没有补丁替它登记，办法待定（见“已定事项与待定事项”）。
+- **不需要接线的 Mod**：骨架去掉读取钩子表的两行，功能文件收到的 `H` 为 `nil`，也不需要任何补丁。
+- **不联机时**：没装联机层时，SDK 的单机实现不调用 `fn`，钩子保持默认实现，也就是原行为。装了联机层但没有开启会话时，`fn` 照常调用，`SendIntent` 立即执行 handler，行为同样不变。
 
 **管理器的职责**
 
@@ -239,8 +238,8 @@ end)
 接线补丁只做重构，单机下行为不变：
 
 ```lua
-local H = {}
-mod.IsaacCSHooks = H                             -- 原 Mod 的其他文件经由 mod 取用钩子表
+local H = {}                                     -- 001 号补丁：创建钩子表
+mod.IsaacCSHooks = H                             -- 兼容 Mod 和原 Mod 的其他文件都经由 mod 取用钩子表
 function H.buy(p, slot)                          -- 原逻辑原样抽出，加上返回值
   local item = shop[slot]
   if item and p:GetNumCoins() >= item.price then
@@ -256,14 +255,9 @@ mod:AddCallback(ModCallbacks.MC_POST_RENDER, function()
   end
   drawShop()
 end)
-
--- 会合（实际放在 001 号补丁、main.lua 末尾）：登记原 Mod；兼容 Mod 已先加载时立即绑定
-ISAACCS_TARGETS = ISAACCS_TARGETS or {}
-ISAACCS_TARGETS.examplemod = { mod = mod, hooks = H }
-if ISAACCS_ADAPTERS and ISAACCS_ADAPTERS.examplemod then ISAACCS_ADAPTERS.examplemod(mod, H) end
 ```
 
-功能任务的文件导出一个绑定函数，由兼容 Mod 骨架在会合时调用：
+功能任务的文件导出一个绑定函数，由兼容 Mod 骨架在 `WhenModLoaded` 的回调里调用：
 
 ```lua
 -- adapters/examplemod/features/shop_ui.lua
@@ -287,8 +281,8 @@ end
 
 ### 补丁的格式与管理
 
-- `upstream/<mod>.lock` 记录原 Mod 的创意工坊 ID、`metadata.xml` 版本号和创意工坊更新时间，始终跟随创意工坊的最新版。改动以 `patches/<mod>/NNN-<name>.patch` 的序列保存，仓库里只有改动的几行和上下文。
-- 001 号补丁固定做两件事：在 `main.lua` 末尾加入会合登记；给 `metadata.xml` 的版本加上 `+isaaccs.N` 后缀。之后的补丁才是各处接线。
+- `upstream/<mod>.lock` 记录原 Mod 的创意工坊 ID、目录名（玩家机器上 `mods/` 下的文件夹名，即 `WhenModLoaded` 用的标识）、`metadata.xml` 版本号和创意工坊更新时间，始终跟随创意工坊的最新版。改动以 `patches/<mod>/NNN-<name>.patch` 的序列保存，仓库里只有改动的几行和上下文。
+- 001 号补丁固定做两件事：在 `main.lua` 的 `RegisterMod` 之后创建钩子表并挂到 `mod.IsaacCSHooks`；给 `metadata.xml` 的版本加上 `+isaaccs.N` 后缀。之后的补丁才是各处接线。
 - 打补丁、导出补丁由上游工具完成，见下一节。
 - `patch-apply` 检查在 self-hosted runner 上校验补丁能在锁定版本上按顺序打上。原 Mod 更新后补丁打不上，此时开一个“同步上游”任务。
 - 接线任务受 Mod 级锁约束，同一 Mod 的补丁按顺序产生，不会互相冲突。
@@ -317,7 +311,7 @@ steamcmd +force_install_dir <项目>/.upstream/steam +login <用户名> +worksho
 | `fetch <mod> --update-lock` | 同步上游任务专用：下载最新版并改写锁定文件 |
 | `work <mod>` | 生成 `work/<mod>/`：原版加全部已有补丁。目录本身是本地 git 仓库，原版一个提交、每个补丁一个提交 |
 | `export <mod>` | 把 `work/<mod>/` 里新提交的改动导出为下一个补丁 `patches/<mod>/NNN-*.patch` |
-| `deploy <mod>` | 把打好补丁的原 Mod 和兼容 Mod 复制到测试用的游戏副本（isaac-dual 使用的两份） |
+| `deploy <mod>` | 把打好补丁的原 Mod 和兼容 Mod 复制到测试用的游戏副本（isaac-dual 使用的两份）。原 Mod 放进锁定文件记录的目录名下，与玩家机器一致 |
 | `status` | 列出创意工坊版本已与锁定不一致的 Mod。更新时间来自 Steam 的公开接口，不需要密钥 |
 
 - 功能任务只用 `fetch`、`work`、`deploy`；接线任务另外用 `export`。
@@ -417,7 +411,7 @@ size: M
 | --- | --- | --- | --- |
 | L0 认领 `task-gate` | GitHub | 作者、任务状态、文件范围 | 硬性 |
 | L1 静态 `static` | GitHub 托管 runner | Lua 语法；用 lua-language-server 加 SDK 自带的 LuaCATS 注解检查类型；禁止 `debug.*`；规格测试通过 | 硬性 |
-| L2 声明 `decl-check` | GitHub 托管 runner | 用独立 Lua 解释器运行适配开发包里的声明检查器，给 Isaac 全局对象打桩后加载兼容 Mod，以假的 Mod 对象和钩子表调用各功能文件的绑定函数，不需要原 Mod 源码；生成规范化声明清单，将它与主干的差异贴到 PR；检查全局预算（每端清单不超过 60 KiB，扩展键不超过 64 个）；绘制读取覆盖检查 | 硬性 |
+| L2 声明 `decl-check` | GitHub 托管 runner | 用独立 Lua 解释器运行适配开发包里的声明检查器，给 Isaac 全局对象和 `WhenModLoaded` 打桩后加载兼容 Mod，以假的 Mod 对象和钩子表调用其回调，不需要原 Mod 源码；生成规范化声明清单，将它与主干的差异贴到 PR；检查全局预算（每端清单不超过 60 KiB，扩展键不超过 64 个）；绘制读取覆盖检查 | 硬性 |
 | L2 补丁 `patch-apply` | self-hosted runner，维护者打标签后触发 | 用 steamcmd 下载锁定版本的原 Mod，检查补丁能否按顺序打上 | 改了补丁的 PR 硬性 |
 | L3 风险写法 | 规则脚本加 AI 审查 | 按 mod-api 8.2 节逐条检查：绘制回调写已声明的键、`set` 有副作用、给已声明的键补默认值、对已声明的 list 调 `table.sort` 等。能写成 AST 规则的写成规则，其余由 Claude Code GitHub Action 对照任务定义审查 | 规则命中为硬性，AI 意见供参考 |
 | L4 实机 E2E `e2e-evidence` | 贡献者本地或维护者的 self-hosted runner | 场景脚本加诊断日志，见下文 | 硬性 |
@@ -502,14 +496,14 @@ return {
 | 适配的分发方式 | 兼容 Mod 加本机补丁，发布包不含原 Mod 的文件 |
 | 原 Mod 源码 | 仓库里不放；贡献者用上游工具经 steamcmd 下载到本地 |
 | 补丁检查 | `patch-apply` 在 self-hosted runner 上运行，GitHub 托管 runner 不下载原 Mod |
+| 兼容 Mod 取得原 Mod 的对象 | IsaacCS 新增 `IsaacCS.WhenModLoaded(目录名, fn)`（api 2），以目录名识别原 Mod；不用全局表会合，原 Mod 一侧不加登记代码 |
 | 测试放行标准 | 合并前必须通过实机 E2E，单元测试不能替代 |
 
 ### 待定
 
 - [ ] 同一账号开着 Steam 客户端玩游戏时，steamcmd 登录是否会把游戏会话挤下线，需要实测。
 - [ ] IsaacCS 仓库是否公开。它决定适配开发包的分发方式。
-- [ ] 不需要接线的兼容 Mod 如何在加载期拿到原 Mod 的 mod 对象。可选做法：核实 Isaac 的 Mod 加载顺序；或者所有适配都带一个只做会合登记的最小补丁。
-- [ ] 游戏何时把创意工坊的 Mod 文件同步到 `mods` 目录，以及 Steam 更新时是否覆盖已打补丁的文件，需要实测。
+- [ ] 游戏何时把创意工坊的 Mod 文件同步到 `mods` 目录、同步后的目录名按什么规则生成（两端必须一致），以及 Steam 更新时是否覆盖已打补丁的文件，需要实测。
 - [ ] 拆分上限与下限的初始值，待手工拆完 2–3 个 Mod 后校准。
 - [ ] 认领上限（暂定 2 个）、提醒与释放天数（暂定 5 天与 7 天）。
 - [ ] 首次贡献者是否只能认领 `size: S` 的任务。
@@ -522,7 +516,7 @@ return {
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 560}}}%%
 flowchart TB
-  P1["<b>阶段 1 · 最小流程（下一步）</b><br/>任务 schema、任务文件生成 issue、/claim 等命令、task-gate、ruleset、过期释放、上游工具<br/>手工拆分 2 个 Mod 试运行；实机 E2E 与补丁检查暂由维护者手动执行"]
+  P1["<b>阶段 1 · 最小流程（下一步）</b><br/>任务 schema、任务文件生成 issue、/claim 等命令、task-gate、ruleset、过期释放、上游工具<br/>IsaacCS 侧实现 WhenModLoaded（api 2）<br/>手工拆分 2 个 Mod 试运行；实机 E2E 与补丁检查暂由维护者手动执行"]
   P2["<b>阶段 2 · 静态检查</b><br/>static：语法、LuaCATS 类型、规格测试；decl-check：离线声明检查与清单差异评论<br/>L3 风险写法规则、规格测试框架、绘制读取覆盖检查"]
   P3["<b>阶段 3 · 拆分 agent</b><br/>AST 事实提取工具、拆分 skill、任务校验脚本<br/>以阶段 1 的手工拆分为示例，再新拆 1–2 个 Mod"]
   P4["<b>阶段 4 · 实机 E2E 自动化与网站</b><br/>IsaacCS 侧：场景运行器、比较器、适配开发包发布<br/>适配仓库侧：e2e-evidence 与 patch-apply 检查、self-hosted runner、看板网站"]
