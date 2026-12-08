@@ -79,8 +79,10 @@ adapters/<mod>/main.lua                 兼容 Mod 骨架：引入 SDK、与原 
 adapters/<mod>/features/<feature>.lua   一个功能任务对应一个文件
 adapters/<mod>/scenarios/<feature>.lua  该任务的 E2E 场景
 tests/<mod>/<feature>_spec.lua          拆分时生成的规格测试，实现者只读
-tools/                                  补丁应用、校验、打包脚本
+tools/                                  上游工具（fetch、work、export、deploy、status）、校验、打包脚本
 .github/workflows/                      认领、门禁、检查
+.upstream/                              本地缓存，steamcmd 下载的原 Mod（gitignore）
+work/                                   本地工作目录，原版加全部补丁（gitignore）
 ```
 
 - 外层声明按调用顺序编号，所以功能文件的 include 顺序由骨架固定，任务不能自行调整。
@@ -195,7 +197,7 @@ flowchart LR
 
 | 规则 | 设置 |
 | --- | --- |
-| 必需检查 | `task-gate`、`static`、`decl-check`、`e2e-evidence` |
+| 必需检查 | `task-gate`、`static`、`decl-check`、`patch-apply`、`e2e-evidence`。`patch-apply` 对没改补丁的 PR 直接通过 |
 | 审批 | 至少 1 名 CODEOWNERS 批准，新推送后需重新批准 |
 | 合并方式 | 只允许 squash |
 | 直接推送与强制推送 | 禁止，维护者可绕过 |
@@ -285,17 +287,46 @@ end
 
 ### 补丁的格式与管理
 
-- `upstream/<mod>.lock` 固定原 Mod 的版本，改动以 `patches/<mod>/NNN-<name>.patch` 的序列保存，仓库里只有改动的几行和上下文。
+- `upstream/<mod>.lock` 记录原 Mod 的创意工坊 ID、`metadata.xml` 版本号和创意工坊更新时间，始终跟随创意工坊的最新版。改动以 `patches/<mod>/NNN-<name>.patch` 的序列保存，仓库里只有改动的几行和上下文。
 - 001 号补丁固定做两件事：在 `main.lua` 末尾加入会合登记；给 `metadata.xml` 的版本加上 `+isaaccs.N` 后缀。之后的补丁才是各处接线。
-- `tools/` 提供两个命令：在固定版本上按顺序打全部补丁、得到工作目录；把当前任务的改动导出为补丁。
-- CI 校验补丁能在固定版本上按顺序打上。原 Mod 更新后补丁打不上会直接失败，此时开一个"同步上游"任务。
+- 打补丁、导出补丁由上游工具完成，见下一节。
+- `patch-apply` 检查在 self-hosted runner 上校验补丁能在锁定版本上按顺序打上。原 Mod 更新后补丁打不上，此时开一个“同步上游”任务。
 - 接线任务受 Mod 级锁约束，同一 Mod 的补丁按顺序产生，不会互相冲突。
+
+### 上游工具
+
+仓库里不放原 Mod 源码。贡献者用 `tools/` 下的上游工具，经 steamcmd 从创意工坊把原 Mod 下载到本地被 gitignore 的目录。
+
+创意工坊只提供最新版，玩家机器上的原版也一定是最新版，所以锁定文件始终跟随最新版。工具不下载指定版本，只核对下载到的版本与锁定一致；原作者更新后，该 Mod 的任务先变为“同步上游”。
+
+**下载方式**
+
+```
+steamcmd +force_install_dir <项目>/.upstream/steam +login <用户名> +workshop_download_item 250900 <创意工坊 ID> validate +quit
+```
+
+- 以撒的创意工坊内容一般需要拥有游戏的账号才能下载。用户名来自环境变量 `ISAACCS_STEAM_USER`，或被 gitignore 的本地配置文件。
+- 工具不经手密码。首次登录时在前台启动 steamcmd，由 steamcmd 在终端里提示输入密码和 Steam 令牌；之后 steamcmd 使用缓存的登录状态，只需用户名。
+- `+force_install_dir` 写在 `+login` 之前，文件下载到项目内的独立目录，与贡献者自己的 Steam 客户端分开。
+
+**命令**
+
+| 命令 | 作用 |
+| --- | --- |
+| `fetch <mod>` | 读取锁定文件，用 steamcmd 下载，核对 `metadata.xml` 版本号与创意工坊更新时间。一致时复制到 `.upstream/<mod>/`；不一致时报告“上游已更新” |
+| `fetch <mod> --update-lock` | 同步上游任务专用：下载最新版并改写锁定文件 |
+| `work <mod>` | 生成 `work/<mod>/`：原版加全部已有补丁。目录本身是本地 git 仓库，原版一个提交、每个补丁一个提交 |
+| `export <mod>` | 把 `work/<mod>/` 里新提交的改动导出为下一个补丁 `patches/<mod>/NNN-*.patch` |
+| `deploy <mod>` | 把打好补丁的原 Mod 和兼容 Mod 复制到测试用的游戏副本（isaac-dual 使用的两份） |
+| `status` | 列出创意工坊版本已与锁定不一致的 Mod。更新时间来自 Steam 的公开接口，不需要密钥 |
+
+- 功能任务只用 `fetch`、`work`、`deploy`；接线任务另外用 `export`。
+- `.upstream/` 和 `work/` 写进 `.gitignore`，仓库里始终没有原 Mod 源码。
 
 ### 授权
 
-- 创意工坊上没有声明许可证的 Mod 默认保留版权，订阅协议不允许把代码转发到 GitHub。放入源码前先征得作者同意。
+- 创意工坊上没有声明许可证的 Mod 默认保留版权，订阅协议不允许把代码转发到 GitHub。因此仓库里不放原 Mod 源码。
 - 发布包不含原 Mod 的任何文件。仓库保存的、管理器下发的都只是补丁，即改动的几行和少量上下文。
-- 原作者有公开仓库时，用 git submodule 指向原仓库的某个提交。
 - 优先把接线补丁提交给原作者。带无操作默认实现的钩子不改变原有行为，作者更容易接受；合并后这个 Mod 的补丁即可删除。
 
 ## 任务拆分
@@ -309,7 +340,7 @@ end
 | 纯内容 Mod | 没有 `main.lua` | 不生成任务 |
 | 可直接适配 | 客机绘制需要的状态都能从公开位置访问，不需要运行时接口 | 生成功能任务，只分发兼容 Mod |
 | 需要接线 | 需要运行时接口，或需要暴露 local 状态 | 先生成接线任务，功能任务依赖它；补丁由管理器在玩家本机打上 |
-| 需上游配合 | 作者不同意放入源码，或所需改动超出接线范围 | 标为 `needs-upstream`，不派发 |
+| 需上游配合 | 所需改动超出接线范围，或作者明确反对分发补丁 | 标为 `needs-upstream`，不派发 |
 
 ### 第 1 步：分析事实表
 
@@ -385,8 +416,9 @@ size: M
 | 层 | 运行位置 | 检查内容 | 要求 |
 | --- | --- | --- | --- |
 | L0 认领 `task-gate` | GitHub | 作者、任务状态、文件范围 | 硬性 |
-| L1 静态 `static` | GitHub 托管 runner | Lua 语法；用 lua-language-server 加 SDK 自带的 LuaCATS 注解检查类型；禁止 `debug.*`；补丁能按顺序打上；规格测试通过 | 硬性 |
-| L2 声明 `decl-check` | GitHub 托管 runner | 用独立 Lua 解释器运行适配开发包里的声明检查器，给 Isaac 全局对象打桩后加载适配包；生成规范化声明清单，将它与主干的差异贴到 PR；检查全局预算（每端清单不超过 60 KiB，扩展键不超过 64 个）；绘制读取覆盖检查 | 硬性 |
+| L1 静态 `static` | GitHub 托管 runner | Lua 语法；用 lua-language-server 加 SDK 自带的 LuaCATS 注解检查类型；禁止 `debug.*`；规格测试通过 | 硬性 |
+| L2 声明 `decl-check` | GitHub 托管 runner | 用独立 Lua 解释器运行适配开发包里的声明检查器，给 Isaac 全局对象打桩后加载兼容 Mod，以假的 Mod 对象和钩子表调用各功能文件的绑定函数，不需要原 Mod 源码；生成规范化声明清单，将它与主干的差异贴到 PR；检查全局预算（每端清单不超过 60 KiB，扩展键不超过 64 个）；绘制读取覆盖检查 | 硬性 |
+| L2 补丁 `patch-apply` | self-hosted runner，维护者打标签后触发 | 用 steamcmd 下载锁定版本的原 Mod，检查补丁能否按顺序打上 | 改了补丁的 PR 硬性 |
 | L3 风险写法 | 规则脚本加 AI 审查 | 按 mod-api 8.2 节逐条检查：绘制回调写已声明的键、`set` 有副作用、给已声明的键补默认值、对已声明的 list 调 `table.sort` 等。能写成 AST 规则的写成规则，其余由 Claude Code GitHub Action 对照任务定义审查 | 规则命中为硬性，AI 意见供参考 |
 | L4 实机 E2E `e2e-evidence` | 贡献者本地或维护者的 self-hosted runner | 场景脚本加诊断日志，见下文 | 硬性 |
 | L5 人工与集成 | 维护者、定时任务 | 合并前看截图和声明清单差异；每晚启用全部适配包跑握手和基础场景，检查清单大小、ID 冲突、适配包之间的相互影响 | 硬性 |
@@ -449,9 +481,11 @@ return {
 | --- | --- | --- |
 | `task-gate`、认领命令 | `pull_request_target`、`issue_comment` | 有写权限，因此不 checkout、不执行 PR 代码，只调用 API |
 | `static`、`decl-check`、规格测试 | `pull_request` | 会执行 PR 中的 Lua 代码。来自 fork 的 PR 只有只读 token、没有 secrets，在 GitHub 托管 runner 上一次性运行 |
-| 需要原 Mod 源码缓存等私有资源的检查 | 维护者审阅后打标签手动触发 | fork PR 拿不到 secrets，不能自动运行 |
+| `patch-apply`（需要用 steamcmd 下载原 Mod） | 维护者审阅后打标签，在 self-hosted runner 上运行 | 使用 runner 上缓存的 steamcmd 登录；Actions 里不存 Steam 凭据 |
 | self-hosted runner 上的实机 E2E | 维护者审阅后打 `run-e2e` 标签 | 放在虚拟机里运行，每次运行后还原；绝不对 fork PR 自动运行 |
 
+- GitHub 托管 runner 上的 CI 不下载原 Mod。fork PR 拿不到 secrets，Steam 账号又带两步验证，不适合在 workflow 里自动登录。
+- self-hosted runner 使用一个单独的、拥有游戏的 Steam 账号，不用维护者的主账号。steamcmd 的登录缓存放在虚拟机还原范围之外，或在登录完成后再做快照。
 - 贡献者附上的本地 E2E 日志可以伪造，只作为证据之一。高风险 PR 由维护者复跑。
 - Isaac 以 `--luadebug` 启动时 Lua 能访问 `os` 和 `io`。self-hosted runner 上的游戏不开这个参数。
 
@@ -466,12 +500,13 @@ return {
 | 场景运行器与比较器 | 放在 IsaacCS 本体，随适配开发包发布 |
 | 修改原 Mod 的原则 | 补丁只做接线，逻辑放在适配文件 |
 | 适配的分发方式 | 兼容 Mod 加本机补丁，发布包不含原 Mod 的文件 |
+| 原 Mod 源码 | 仓库里不放；贡献者用上游工具经 steamcmd 下载到本地 |
+| 补丁检查 | `patch-apply` 在 self-hosted runner 上运行，GitHub 托管 runner 不下载原 Mod |
 | 测试放行标准 | 合并前必须通过实机 E2E，单元测试不能替代 |
 
 ### 待定
 
-- [ ] 原 Mod 源码的放置方式：只放补丁、用 submodule 指向原仓库，还是征得同意后放入。可以按 Mod 分别决定。
-- [ ] 原 Mod 源码如何提供给 CI。fork PR 没有 secrets，创意工坊内容一般需要拥有游戏的账号才能下载。
+- [ ] 同一账号开着 Steam 客户端玩游戏时，steamcmd 登录是否会把游戏会话挤下线，需要实测。
 - [ ] IsaacCS 仓库是否公开。它决定适配开发包的分发方式。
 - [ ] 不需要接线的兼容 Mod 如何在加载期拿到原 Mod 的 mod 对象。可选做法：核实 Isaac 的 Mod 加载顺序；或者所有适配都带一个只做会合登记的最小补丁。
 - [ ] 游戏何时把创意工坊的 Mod 文件同步到 `mods` 目录，以及 Steam 更新时是否覆盖已打补丁的文件，需要实测。
@@ -487,10 +522,10 @@ return {
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 560}}}%%
 flowchart TB
-  P1["<b>阶段 1 · 最小流程（下一步）</b><br/>任务 schema、任务文件生成 issue、/claim 等命令、task-gate、ruleset、过期释放<br/>手工拆分 2 个 Mod 试运行；实机 E2E 暂由维护者手动执行"]
-  P2["<b>阶段 2 · 静态检查</b><br/>static：语法、LuaCATS 类型、补丁应用；decl-check：离线声明检查与清单差异评论<br/>L3 风险写法规则、规格测试框架、绘制读取覆盖检查"]
+  P1["<b>阶段 1 · 最小流程（下一步）</b><br/>任务 schema、任务文件生成 issue、/claim 等命令、task-gate、ruleset、过期释放、上游工具<br/>手工拆分 2 个 Mod 试运行；实机 E2E 与补丁检查暂由维护者手动执行"]
+  P2["<b>阶段 2 · 静态检查</b><br/>static：语法、LuaCATS 类型、规格测试；decl-check：离线声明检查与清单差异评论<br/>L3 风险写法规则、规格测试框架、绘制读取覆盖检查"]
   P3["<b>阶段 3 · 拆分 agent</b><br/>AST 事实提取工具、拆分 skill、任务校验脚本<br/>以阶段 1 的手工拆分为示例，再新拆 1–2 个 Mod"]
-  P4["<b>阶段 4 · 实机 E2E 自动化与网站</b><br/>IsaacCS 侧：场景运行器、比较器、适配开发包发布<br/>适配仓库侧：e2e-evidence 检查、self-hosted runner、看板网站"]
+  P4["<b>阶段 4 · 实机 E2E 自动化与网站</b><br/>IsaacCS 侧：场景运行器、比较器、适配开发包发布<br/>适配仓库侧：e2e-evidence 与 patch-apply 检查、self-hosted runner、看板网站"]
   P1 -->|"关口：两个 Mod 的任务完整走通从认领到合并"| P2
   P2 -->|"关口：试运行的 PR 全部通过 static 与 decl-check"| P3
   P3 -->|"关口：agent 对已手工拆分的 Mod 给出的拆分经维护者审阅可接受"| P4
@@ -499,4 +534,4 @@ flowchart TB
   class P1 keep
 ```
 
-前三个阶段的实机 E2E 由维护者手动执行；"合并前必须通过实机 E2E"的要求从阶段 1 起就生效。需要接线的适配第一次发布给玩家之前，管理器必须先支持本机打补丁、检查与还原。
+前三个阶段的实机 E2E 和补丁检查由维护者手动执行；"合并前必须通过实机 E2E"的要求从阶段 1 起就生效。需要接线的适配第一次发布给玩家之前，管理器必须先支持本机打补丁、检查与还原。
