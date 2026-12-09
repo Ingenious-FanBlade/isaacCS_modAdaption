@@ -1,0 +1,20 @@
+diff --git a/main.lua b/main.lua
+--- a/main.lua
++++ b/main.lua
+@@ -1,4 +1,6 @@
+ local mod = RegisterMod("Phase 1 Player Card", 1)
++local hooks = {}
++mod.IsaacCSHooks = hooks
+ 
+ mod:AddCallback(ModCallbacks.MC_POST_RENDER, function()
+   if Game():GetNumPlayers() == 0 then return end
+diff --git a/metadata.xml b/metadata.xml
+--- a/metadata.xml
++++ b/metadata.xml
+@@ -1,5 +1,5 @@
+ <metadata>
+   <name>Player Card</name>
+   <directory>player-card</directory>
+-  <version>1.0.0</version>
++  <version>1.0.0+isaaccs.1</version>
+ </metadata>
