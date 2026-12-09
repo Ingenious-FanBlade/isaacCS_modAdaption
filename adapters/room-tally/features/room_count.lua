@@ -1,2 +1,3 @@
--- The room-count task replaces this placeholder during the trial.
-return false
+return function(cs, mod)
+  cs.State(mod, "rooms", { type = "int", rate = "low" })
+end
