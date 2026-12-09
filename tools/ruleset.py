@@ -10,6 +10,7 @@ from github_api import GitHub
 
 
 NAME = "IsaacCS phase 1"
+POLICY = "IsaacCS phase 1 workflow events"
 
 
 def ruleset():
@@ -45,6 +46,20 @@ def github_token(login=None):
     return next(line.split("=", 1)[1] for line in credential.stdout.splitlines() if line.startswith("password="))
 
 
+def install_event_policy(api):
+    config = {
+        "name": POLICY, "enforcement": "active",
+        "conditions": {"workflow_path": {"include": [".github/workflows/phase-1.yml"], "exclude": []}},
+        "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": [
+            "push", "pull_request_target", "issue_comment", "schedule", "workflow_dispatch"]}}]
+    }
+    policies = api.request("GET", "/actions/policies?per_page=100")["policies"]
+    current = next((item for item in policies if item["name"] == POLICY and item["source_type"] == "Repository"), None)
+    if current:
+        return api.request("PUT", f"/actions/policies/{current['id']}", config)
+    return api.request("POST", "/actions/policies", config)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", nargs="?", help="GitHub owner/repo. Omit to print the ruleset JSON.")
@@ -56,7 +71,7 @@ def main():
         return
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repo):
         parser.error("repo must be owner/repo")
-    api = GitHub(args.repo, github_token(args.user))
+    api = GitHub(args.repo, github_token(args.user), version="2026-03-10")
     current = next((item for item in api.pages("/rulesets?includes_parents=false") if item["name"] == NAME), None)
     api.request("PATCH", "", {"allow_squash_merge": True, "allow_merge_commit": False, "allow_rebase_merge": False})
     workflow = api.request("GET", "/actions/permissions/workflow")
@@ -64,6 +79,8 @@ def main():
                                                        "can_approve_pull_request_reviews": True})
     result = api.request("PUT", f"/rulesets/{current['id']}", config) if current else api.request("POST", "/rulesets", config)
     print(f"{result['name']}: {result['enforcement']} (ruleset {result['id']})")
+    policy = install_event_policy(api)
+    print(f"{policy['name']}: {policy['enforcement']} (policy {policy['id']})")
 
 
 if __name__ == "__main__":

@@ -54,4 +54,4 @@ python tools/upstream.py status
 python tools/ruleset.py Ingenious-FanBlade/isaacCS_modAdaption --user Ingenious-FanBlade
 ```
 
-安装脚本使用 `GH_TOKEN` 或已配置的 Git 凭据。它启用 squash 合并、启用 Actions 创建范围更新 PR，并安装 `IsaacCS phase 1` ruleset，要求 `task-gate`、`task-schema` 以及 CODEOWNER 审批。机器人创建范围更新 PR 后，维护者需要在 PR 里允许只读检查运行，再审核合并。阶段 2–4 的检查随对应工作流上线后加入 ruleset。
+安装脚本使用 `GH_TOKEN` 或已配置的 Git 凭据。它启用 squash 合并、启用 Actions 创建范围更新 PR，并安装 `IsaacCS phase 1` ruleset，要求 `task-gate`、`task-schema` 以及 CODEOWNER 审批。脚本还为 `phase-1.yml` 安装事件策略，允许门禁使用 `pull_request_target`。门禁只通过 API 读取 PR 信息。机器人创建范围更新 PR 后，维护者需要在 PR 里允许只读检查运行，再审核合并。阶段 2–4 的检查随对应工作流上线后加入 ruleset。

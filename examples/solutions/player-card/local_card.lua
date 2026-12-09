@@ -3,9 +3,15 @@ return function(cs, mod, hooks)
   local original = hooks.getPlayerName
   hooks.getPlayerName = function(player)
     local name = original(player)
-    if name ~= "" then return name end
     -- Replica players can have a valid PlayerType before their instance name is set.
-    local config = EntityConfig.GetPlayer(player:GetPlayerType())
-    return config and config:GetName() or name
+    if name == "" then
+      local config = EntityConfig.GetPlayer(player:GetPlayerType())
+      name = config and config:GetName() or name
+    end
+    if name:sub(1, 1) == "#" then
+      local translated = Isaac.GetString("Players", name)
+      if translated and translated ~= "" then return translated end
+    end
+    return name
   end
 end
