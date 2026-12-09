@@ -8,6 +8,7 @@ depends_on: [player-card-wiring]
 declarations: []
 failure_modes:
   - 客机 HUD 显示房主角色名
+  - 客机本地身体存在但实例名称为空，HUD 只显示 Player 标签
   - 单机 HUD 不显示角色名
 acceptance:
   trigger: ["restart 0", "Host 和客机选择不同角色后开始联机局"]
