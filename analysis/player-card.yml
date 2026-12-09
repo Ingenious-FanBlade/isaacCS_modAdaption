@@ -7,4 +7,7 @@ wiring:
   - point: MC_POST_RENDER 中的 Isaac.GetPlayer(0)
     task: player-card-wiring
     implementation: hooks.getPlayer 默认调用原函数，兼容 Mod 绑定 GetLocalPlayer
+  - point: MC_POST_RENDER 中的本地角色名称
+    task: player-card-wiring
+    implementation: hooks.getPlayerName 默认沿用 GetName，兼容 Mod 可从角色配置补齐空名称
 directory_references: []

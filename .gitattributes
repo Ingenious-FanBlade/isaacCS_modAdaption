@@ -1,3 +1,4 @@
 *.lua text eol=lf
 *.patch text eol=lf whitespace=-blank-at-eol
 *.yml text eol=lf
+examples/mods/**/metadata.xml text eol=lf

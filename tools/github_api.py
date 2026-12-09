@@ -15,9 +15,10 @@ class APIError(RuntimeError):
 
 
 class GitHub:
-    def __init__(self, repo, token):
+    def __init__(self, repo, token, version="2022-11-28"):
         self.repo = repo
         self.token = token
+        self.version = version
         self.url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
     def request(self, method, path="", data=None):
@@ -25,7 +26,7 @@ class GitHub:
                           data=json.dumps(data).encode() if data is not None else None,
                           headers={"Authorization": f"Bearer {self.token}",
                                    "Accept": "application/vnd.github+json",
-                                   "X-GitHub-Api-Version": "2022-11-28",
+                                   "X-GitHub-Api-Version": self.version,
                                    "Content-Type": "application/json"})
         try:
             with urlopen(request, timeout=30) as response:
