@@ -1,0 +1,15 @@
+id: player-card-wiring
+mod: player-card
+kind: wiring
+scope:
+  - patches/player-card/001-player-hook.patch
+  - patches/player-card/002-player-getter.patch
+depends_on: []
+declarations: []
+failure_modes:
+  - 打完补丁后单机 HUD 不显示原来的玩家名
+  - 补丁不能应用到锁定的源码
+acceptance:
+  trigger: ["restart 0"]
+  expect: 在锁定版本应用补丁，关闭兼容 Mod 并进局。补丁前后的 Player 行都显示 Isaac。
+size: S

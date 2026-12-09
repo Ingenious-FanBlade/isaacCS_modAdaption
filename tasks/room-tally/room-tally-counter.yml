@@ -1,0 +1,16 @@
+id: room-tally-counter
+mod: room-tally
+kind: feature
+scope:
+  - adapters/room-tally/features/room_count.lua
+  - adapters/room-tally/scenarios/room_count.lua
+depends_on: []
+declarations:
+  - { kind: State, name: rooms, scope: global, reads: mod.rooms }
+failure_modes:
+  - 客机计数停在初值
+  - 换层后双方计数不一致
+acceptance:
+  trigger: ["goto s.boss.1", "stage 2"]
+  expect: 等待低频同步后，Host 与客机的 Rooms 计数一致并随换房更新。
+size: S

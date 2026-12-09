@@ -1,0 +1,55 @@
+name: Phase 1
+
+on:
+  push:
+    branches: ['**']
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review, closed]
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tasks:
+    if: >-
+      (github.event_name != 'push' && github.event_name != 'workflow_dispatch' ||
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      (github.event_name != 'pull_request_target' ||
+       github.event.pull_request.base.ref == github.event.repository.default_branch) &&
+      (github.event_name != 'issue_comment' ||
+       (!github.event.issue.pull_request && contains(github.event.issue.labels.*.name, 'task') &&
+        startsWith(github.event.comment.body, '/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Serialize across issues too, since two claims can share an assignee or mod.
+    concurrency:
+      group: isaaccs-task-state
+      queue: max
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Load trusted automation through the GitHub API
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRUSTED_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p tools schemas
+          for path in tools/github_api.py tools/phase1.py tools/tasks.py tools/requirements.txt schemas/task.schema.json; do
+            gh api --method GET "repos/$GITHUB_REPOSITORY/contents/$path" -f "ref=$TRUSTED_SHA" --jq .content | base64 --decode > "$path"
+          done
+      - name: Install automation dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check -r tools/requirements.txt
+      - name: Process task event
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .venv/bin/python tools/phase1.py

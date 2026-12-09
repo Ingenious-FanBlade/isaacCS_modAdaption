@@ -1,0 +1,9 @@
+classification: direct
+register_name: Phase 1 Room Tally
+callbacks:
+  MC_POST_RENDER: 读取 mod.rooms 并绘制计数
+  MC_POST_GAME_STARTED: 初始化 mod.rooms
+  MC_POST_NEW_ROOM: 递增 mod.rooms
+render_reads: [mod.rooms]
+wiring: []
+directory_references: []

@@ -1,0 +1,15 @@
+id: player-card-local-card
+mod: player-card
+kind: feature
+scope:
+  - adapters/player-card/features/local_card.lua
+  - adapters/player-card/scenarios/local_card.lua
+depends_on: [player-card-wiring]
+declarations: []
+failure_modes:
+  - 客机 HUD 显示房主角色名
+  - 单机 HUD 不显示角色名
+acceptance:
+  trigger: ["restart 0", "Host 和客机选择不同角色后开始联机局"]
+  expect: 两端 Player 行各自显示本地角色名。关闭联机层后单机仍显示角色名。
+size: S

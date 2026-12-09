@@ -1,0 +1,70 @@
+"""Print or install the repository rules for phase 1."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+
+from github_api import GitHub
+
+
+NAME = "IsaacCS phase 1"
+
+
+def ruleset():
+    return {
+        "name": NAME, "target": "branch", "enforcement": "active",
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}],
+        "rules": [
+            {"type": "deletion"}, {"type": "non_fast_forward"},
+            {"type": "pull_request", "parameters": {
+                "allowed_merge_methods": ["squash"], "dismiss_stale_reviews_on_push": True,
+                "require_code_owner_review": True, "require_last_push_approval": False,
+                "required_approving_review_count": 1, "required_review_thread_resolution": False}},
+            {"type": "required_status_checks", "parameters": {
+                "strict_required_status_checks_policy": True,
+                "required_status_checks": [{"context": name, "integration_id": 15368}
+                                           for name in ("task-gate", "task-schema")]}}
+        ]
+    }
+
+
+def github_token(login=None):
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        return token
+    # Use the configured credential helper in-process. Never print the credential.
+    query = "protocol=https\nhost=github.com\n"
+    if login:
+        query += f"username={login}\n"
+    credential = subprocess.run(["git", "credential", "fill"], input=query + "\n",
+                                text=True, capture_output=True, check=True,
+                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
+    return next(line.split("=", 1)[1] for line in credential.stdout.splitlines() if line.startswith("password="))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("repo", nargs="?", help="GitHub owner/repo. Omit to print the ruleset JSON.")
+    parser.add_argument("--user", help="Select a Git Credential Manager account")
+    args = parser.parse_args()
+    config = ruleset()
+    if args.repo is None:
+        print(json.dumps(config, indent=2))
+        return
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repo):
+        parser.error("repo must be owner/repo")
+    api = GitHub(args.repo, github_token(args.user))
+    current = next((item for item in api.pages("/rulesets?includes_parents=false") if item["name"] == NAME), None)
+    api.request("PATCH", "", {"allow_squash_merge": True, "allow_merge_commit": False, "allow_rebase_merge": False})
+    workflow = api.request("GET", "/actions/permissions/workflow")
+    api.request("PUT", "/actions/permissions/workflow", {"default_workflow_permissions": workflow["default_workflow_permissions"],
+                                                       "can_approve_pull_request_reviews": True})
+    result = api.request("PUT", f"/rulesets/{current['id']}", config) if current else api.request("POST", "/rulesets", config)
+    print(f"{result['name']}: {result['enforcement']} (ruleset {result['id']})")
+
+
+if __name__ == "__main__":
+    main()

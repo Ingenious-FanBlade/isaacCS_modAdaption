@@ -1,0 +1,10 @@
+classification: wiring
+register_name: Phase 1 Player Card
+callbacks:
+  MC_POST_RENDER: 绘制当前玩家名，原版固定使用 Isaac.GetPlayer(0)
+render_reads: [player.name]
+wiring:
+  - point: MC_POST_RENDER 中的 Isaac.GetPlayer(0)
+    task: player-card-wiring
+    implementation: hooks.getPlayer 默认调用原函数，兼容 Mod 绑定 GetLocalPlayer
+directory_references: []
