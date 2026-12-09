@@ -210,6 +210,7 @@ class Phase1:
         branch = f"phase1/scope-{request_id}"
         encoded = quote(branch, safe="")
         for pr in self.api.pages(f"/pulls?state=open&head={self.api.repo.split('/')[0]}:{encoded}"):
+            self.gate({"number": pr["number"]})
             return f"范围更新 PR 已打开：{pr['html_url']}"
         try:
             self.api.request("GET", f"/git/ref/heads/{encoded}")
@@ -222,9 +223,14 @@ class Phase1:
             self.api.request("PUT", f"/contents/{quote(file)}", {
                 "message": f"Expand scope of {task['id']}", "sha": sha, "branch": branch,
                 "content": base64.b64encode(sources[file].encode()).decode()})
+        comparison = self.api.request("GET", f"/compare/{self.revision}...{encoded}")
+        if [item["filename"] for item in comparison["files"]] != [file]:
+            return "范围更新分支有其他改动，请维护者检查该分支。"
         pr = self.api.request("POST", "/pulls", {"head": branch, "base": self.branch,
                               "title": f"Expand scope of {task['id']}",
                               "body": f"Approved scope request for issue #{issue['number']}."})
+        # PRs created with GITHUB_TOKEN can require approval before Actions starts.
+        self.gate({"number": pr["number"]})
         return f"范围更新 PR 已打开，合并后生效：{pr['html_url']}"
 
     def command(self, event):
@@ -334,8 +340,17 @@ class Phase1:
                 if sum(item["changes"] for item in changes) > 300:
                     errors.append("Task PR exceeds 300 changed lines. Ask a maintainer to resplit the task.")
         else:
-            bot_scope = (login == BOT and APPROVAL_BRANCH.fullmatch(ref) and pr["head"]["repo"] and
+            approval = APPROVAL_BRANCH.fullmatch(ref) if login == BOT else None
+            bot_scope = (approval and pr["head"]["repo"] and
                          pr["head"]["repo"]["full_name"].casefold() == self.api.repo.casefold())
+            if bot_scope:
+                request = self.api.request("GET", f"/issues/comments/{approval[1]}")
+                task_definition = next((self.tasks.get(marker(item)["id"]) for item in self.issues.values()
+                                        if item["url"] == request["issue_url"]), None)
+                files = list(self.api.pages(f"/pulls/{number}/files"))
+                if (not task_definition or len(files) != 1 or pr["changed_files"] != 1 or
+                        files[0]["filename"] != task_definition["path"] or files[0]["status"] != "modified"):
+                    errors.append("The scope approval PR must modify only the linked task definition.")
             if not bot_scope and not self.maintainer(login):
                 errors.append("Use `task/<id>-<description>` and link the issue you claimed.")
             if CLOSING.search(text):
