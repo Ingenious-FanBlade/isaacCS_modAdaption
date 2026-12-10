@@ -1,0 +1,24 @@
+classification: wiring
+register_name: Restart Until Special Room
+callbacks:
+  MC_POST_RENDER: mod:onRender 先调用 mod:onUpdate()，再在第 1 层 mod.showMenu 为真时绘制配置菜单，并按玩家 0 的射击键修改文件级 local cfg
+  MC_POST_NEW_ROOM: 调用 mod:onUpdate()。第 1 层按 Ctrl+R 后反复执行 restart 命令，直到起始房间旁有想要的特殊房间；需要检查道具时用 StartRoomTransition 进房；按 R 切换 mod.showMenu
+features:
+  - name: 重开与配置菜单只在 Host 运行
+    task: restart-until-special-room-host-only
+    summary: Host 照常用 Ctrl+R 重开、用 R 打开配置菜单；客机不执行 restart 命令、不切换房间、不显示菜单
+render_reads: [mod.showMenu]
+offline_hooks: [runsGameplay]
+wiring:
+  - point: MC_POST_RENDER 中 mod:onRender 调用的 mod:onUpdate()（restart 命令、StartRoomTransition、写 mod.restarting 等状态、切换 mod.showMenu）
+    task: restart-until-special-room-wiring
+    hook: runsGameplay()
+    implementation: 默认返回 true，onRender 照常调用 mod:onUpdate()；返回 false 时跳过。兼容 Mod 绑定为 not IsClient()
+known_limitations:
+  - 只有 Host 的玩家能重开和打开菜单，与原版本地多人只认玩家 0 一致；客机玩家看不到菜单
+directory_references: []
+notes:
+  - mod:onUpdate() 在两个回调里共用，客机经 MC_POST_RENDER 会执行 restart 命令和 StartRoomTransition，并写 mod.restarting 等状态，所以归为接线
+  - 接线后 mod:onUpdate() 和菜单只在 Host 执行，Host 上 Isaac.GetPlayer(0) 是本机身体（main.lua:281、361），不另设钩子；菜单按身体的 ControllerIndex 读输入，Host 上由联机层路由，不受影响
+  - 绘制路径里读到的 mod.selectIdx、mod.restarting、mod.rReleased、mod.changedRoom、mod.foundRoomId 和 cfg 在接线后只在 Host 读写，客机绘制只剩 mod.showMenu 的判断，客机上恒为初值 false
+  - 重开、寻房完全是 Host 的玩法，没有需要同步给客机的状态，不声明任何键

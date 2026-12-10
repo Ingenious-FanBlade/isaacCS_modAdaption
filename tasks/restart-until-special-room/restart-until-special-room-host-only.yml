@@ -1,0 +1,18 @@
+id: restart-until-special-room-host-only
+mod: restart-until-special-room
+kind: feature
+scope:
+  - adapters/restart-until-special-room/features/host_only.lua
+  - adapters/restart-until-special-room/scenarios/host_only.lua
+depends_on: [restart-until-special-room-wiring]
+declarations: []
+local_only:
+  mod.showMenu: 菜单只在 Host 本机打开；客机不运行切换逻辑，保持初值 false，不绘制菜单
+failure_modes:
+  - 客机在本机执行重开逻辑
+  - Host 上重开逻辑不再运行
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger: ["restart 0", "客机在第 1 层按 R 和 Ctrl+R", "Host 在第 1 层按 R 和 Ctrl+R"]
+  expect: 客机按键没有反应，不显示菜单，也不会自己重开或切换房间；Host 的菜单和 Ctrl+R 重开照常工作，客机随 Host 进入新的一局。关闭联机层后单机与原版一致。
+size: S
