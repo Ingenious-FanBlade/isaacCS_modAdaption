@@ -1,0 +1,26 @@
+id: rangevis-aim-overlay
+mod: rangevis
+kind: feature
+scope:
+  - adapters/rangevis/features/aim_overlay.lua
+  - adapters/rangevis/scenarios/aim_overlay.lua
+depends_on: [rangevis-wiring]
+declarations:
+  - { kind: State, name: swing, scope: global, reads: melee.swing }
+  - { kind: EntityData, name: isRvBeam }
+  - { kind: EntityData, name: rvBeamMode }
+local_only:
+  mod.shootTime: 蓄力计时在各端的绘制回调里按本机身体推进（经 getChargePlayer 钩子），只用于本机显示
+  mod.lastShootTime: 蓄力计时记录的上一帧帧号，与 mod.shootTime 一起在本机推进
+  config: mod:getConfig() 返回的 MCM 显示设置（开关、不透明度、各武器是否显示），各端用本机的值
+failure_modes:
+  - 客机的蓄力显示跟随房主的身体而不是本机身体
+  - 客机上英灵剑或骨棒的挥砍范围缺失或停在旧值
+  - Host 还没有记录近战缩放时同步出错
+  - 牵引光束模式下客机认不出瞄准激光，贴图没有替换
+  - 牵引光束模式下客机推进或改写了瞄准激光
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger: ["restart 16", "giveitem c579", "Host 与客机各自蓄力、挥砍"]
+  expect: 客机为两名玩家都画出瞄准线；客机蓄力时本机身体的蓄力显示随之前进；拿到英灵剑后两端看到的挥砍范围一致。两端都打开牵引光束模式并重启后，客机看到的瞄准激光贴图与 Host 一致。关闭联机层后单机与原版一致。
+size: M

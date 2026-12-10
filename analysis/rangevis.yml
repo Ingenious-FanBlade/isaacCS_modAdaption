@@ -1,0 +1,41 @@
+classification: wiring
+register_name: Azazel's RangeVis
+callbacks:
+  MC_POST_RENDER: 默认模式（加载期 TractorBeamMode 为 false，kOldMode）下为每个玩家绘制瞄准线和射程标记；先用 Isaac.GetPlayer(0) 推进蓄力计时 mod.shootTime
+  MC_POST_KNIFE_UPDATE: 把近战武器（骨棒、狂战士骨棒、英灵剑）的缩放和偏移记进文件级 local swingScale、swingOffset，绘制据此计算挥砍范围
+  MC_POST_PLAYER_UPDATE: 仅牵引光束模式。为每个玩家生成并更新不可见的科技激光作为瞄准线，标记 data.isRvBeam、data.rvBeamMode
+  MC_POST_LASER_RENDER: 仅牵引光束模式。给瞄准激光的子激光换贴图，写 data.isRvBeam、data.rvBeamMode、Color 并调用 laser:Update()；INIT、UPDATE 两个回调做同样的事
+  MC_POST_EFFECT_RENDER: 仅牵引光束模式。按 SpawnerEntity 的 data.isRvBeam、data.rvBeamMode 给激光末端效果换贴图；INIT、UPDATE 两个回调做同样的事
+  MC_ENTITY_TAKE_DMG: 仅牵引光束模式。屏蔽瞄准激光造成的伤害
+  MC_POST_GAME_STARTED: 装了 MCM 时读取存档里的配置；MC_PRE_GAME_EXIT 写回
+features:
+  - name: 瞄准线与射程标记
+    task: rangevis-aim-overlay
+    summary: 默认模式下每个客机在本地为所有玩家绘制瞄准线，蓄力显示跟随本机身体，近战挥砍范围使用 Host 记录的武器缩放
+  - name: 牵引光束模式的瞄准激光
+    task: rangevis-aim-overlay
+    summary: 牵引光束模式下 Host 生成的瞄准激光在客机上换成同样的贴图，客机不推进激光
+render_reads: [melee.swing, data.isRvBeam, data.rvBeamMode, mod.shootTime, mod.lastShootTime, config]
+offline_hooks: [getChargePlayer, swingTables, adoptBeamLaser]
+wiring:
+  - point: MC_POST_RENDER 中的 mod:calcShootTime(Isaac.GetPlayer(0))
+    task: rangevis-wiring
+    hook: getChargePlayer()
+    implementation: 默认返回 Isaac.GetPlayer(0)；兼容 Mod 绑定 GetLocalPlayer，各端按本机身体推进蓄力计时
+  - point: 文件级 local swingScale、swingOffset（MC_POST_KNIFE_UPDATE 写，绘制读）
+    task: rangevis-wiring
+    hook: swingTables()
+    implementation: 返回 swingScale、swingOffset 两张活表，原 Mod 照常原地读写；兼容 Mod 在 Host 读取、在客机原地写回
+  - point: fixLaserBounce 中对子激光的写入和 laser:Update()（MC_POST_LASER_INIT、UPDATE、RENDER 共用）
+    task: rangevis-wiring
+    hook: adoptBeamLaser(laser)
+    implementation: 默认执行原来的四行：写 data.isRvBeam、从 Parent 复制 data.rvBeamMode 和 Color、调用 laser:Update()；兼容 Mod 在客机跳过
+known_limitations:
+  - TractorBeamMode 在加载期决定注册哪组回调，两端设置不同时客机看不到或重复看到瞄准线；以 Host 为准需要重启游戏，不同步
+  - 牵引光束模式依赖原生同步激光实体的位置、角度、长度和 Visible，需要实机验证
+  - 蓄力显示在原版本地多人下也只跟随一个玩家（mod.shootTime 是全局一份）；接线后每端跟随本机身体，其他玩家的蓄力显示与原版一样不准
+directory_references: []
+notes:
+  - 两种模式在 if kOldMode 的两个分支里各定义一次 mod:clearDraws、mod:drawLine（main.lua:311、316 和 410、415），要按实际注册的那一支判断。默认模式不注册 MC_POST_PLAYER_UPDATE，牵引光束模式不注册 MC_POST_RENDER：data.rvDraws 只在牵引光束模式 Host 的玩家更新里读写，不需要同步；默认模式里 targetSprite 的 SetFrame、Load（main.lua:303、324）只在绘制中执行，不是玩法回调推进 Sprite，也不需要接线
+  - config 指 mod:getConfig() 返回的 MCM 配置表，只影响显示，各端用本机的值
+  - Host 上 Isaac.GetPlayer(0) 是 Host 本机身体，MC_POST_PLAYER_UPDATE 中的 GetPlayer(0) 比较（main.lua:1154）只在 Host 执行，不接线
