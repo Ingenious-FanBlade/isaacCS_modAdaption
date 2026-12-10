@@ -1,6 +1,8 @@
 .upstream/
 work/
 .phase1-test/
+.phase2/
+.phase3/
 .venv/
 __pycache__/
 isaaccs.local.json

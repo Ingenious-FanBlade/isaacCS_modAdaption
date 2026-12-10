@@ -1,4 +1,4 @@
-"""Print or install the repository rules for phase 1."""
+"""Print or install the active repository rules."""
 
 import argparse
 import json
@@ -27,7 +27,7 @@ def ruleset():
             {"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": True,
                 "required_status_checks": [{"context": name, "integration_id": 15368}
-                                           for name in ("task-gate", "task-schema")]}}
+                                           for name in ("task-gate", "task-schema", "static", "decl-check")]}}
         ]
     }
 

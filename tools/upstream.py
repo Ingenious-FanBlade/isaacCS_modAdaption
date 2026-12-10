@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
@@ -24,14 +25,14 @@ LUA_TOKEN = re.compile(r"--\[(?P<comment>=*)\[.*?\](?P=comment)\]|--[^\r\n]*|"
                        r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[A-Za-z_]\w*|\S", re.S)
 
 
-def lock_path(mod):
+def lock_path(mod, root=ROOT):
     if not SLUG.fullmatch(mod):
         raise ValueError(f"invalid mod slug: {mod}")
-    return ROOT / "upstream" / f"{mod}.lock"
+    return root / "upstream" / f"{mod}.lock"
 
 
-def read_lock(mod):
-    lock = json.loads(lock_path(mod).read_text(encoding="utf-8"))
+def read_lock(mod, root=ROOT):
+    lock = json.loads(lock_path(mod, root).read_text(encoding="utf-8"))
     if not SEGMENT.fullmatch(lock["directory"]) or not lock["register_name"] or not lock["version"]:
         raise ValueError(f"{mod}: invalid locked directory, register name or version")
     if lock.get("source") == "fixture":
@@ -148,8 +149,44 @@ def replace_directories(staging, pairs):
         raise
 
 
-def fetch(mod, update_lock=False, confirmed_name=None):
-    lock = read_lock(mod)
+def steam_account():
+    local = config()
+    user = os.environ.get("ISAACCS_STEAM_USER") or local.get("steam_user")
+    steamcmd = os.environ.get("ISAACCS_STEAMCMD") or local.get("steamcmd", "steamcmd")
+    if not user or user.startswith(("+", "-")) or any(char.isspace() for char in user):
+        raise ValueError("Set ISAACCS_STEAM_USER to a Steam username")
+    return steamcmd, user
+
+
+def steamcmd_run(before, after, cwd):
+    """Let SteamCMD prompt in a terminal. Elsewhere, require its cached login instead of waiting for input."""
+    steamcmd, user = steam_account()
+    interactive = sys.stdin.isatty()
+    try:
+        subprocess.run([steamcmd, *before, "+login", user, *after, "+quit"], cwd=cwd, check=True,
+                       stdin=None if interactive else subprocess.DEVNULL, timeout=None if interactive else 1800)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        hint = "" if interactive else "；没有登录缓存时先在终端运行 python tools/upstream.py login"
+        raise ValueError(f"SteamCMD 失败{hint}") from error
+
+
+def login():
+    if not sys.stdin.isatty():
+        raise ValueError("login 需要在终端中运行，以便 SteamCMD 提示输入密码和 Steam 令牌")
+    install = ROOT / ".upstream" / "steam"
+    install.mkdir(parents=True, exist_ok=True)
+    steamcmd_run([], [], install)
+    print("SteamCMD 已缓存登录状态。")
+
+
+def fetch(mod, update_lock=False, confirmed_name=None, workshop_id=None):
+    if workshop_id is not None:
+        # A new workshop mod has no lock yet. Download it once and record what Steam serves.
+        if not update_lock or lock_path(mod).exists() or not re.fullmatch(r"[1-9][0-9]*", workshop_id):
+            raise ValueError("--workshop-id creates a missing lock together with --update-lock")
+        lock = {"workshop_id": workshop_id}
+    else:
+        lock = read_lock(mod)
     cache = ROOT / ".upstream"
     state_path = cache / "locks" / f"{mod}.json"
     if lock.get("source") == "fixture":
@@ -161,17 +198,13 @@ def fetch(mod, update_lock=False, confirmed_name=None):
         timestamp = workshop_times([wid])[wid]
         if not update_lock and timestamp != lock["time_updated"]:
             raise ValueError(f"{mod}: 上游已更新 ({lock['time_updated']} → {timestamp})")
-        local = config()
-        user = os.environ.get("ISAACCS_STEAM_USER") or local.get("steam_user")
-        steamcmd = os.environ.get("ISAACCS_STEAMCMD") or local.get("steamcmd", "steamcmd")
-        if not user or user.startswith(("+", "-")) or any(char.isspace() for char in user):
-            raise ValueError("Set ISAACCS_STEAM_USER to a Steam username")
         install = cache / "steam"
         install.mkdir(parents=True, exist_ok=True)
-        subprocess.run([steamcmd, "+force_install_dir", str(install), "+login", user,
-                        "+workshop_download_item", STEAM_APP, wid, "validate", "+quit"],
-                       cwd=install, check=True)
+        steamcmd_run(["+force_install_dir", str(install)],
+                     ["+workshop_download_item", STEAM_APP, wid, "validate"], install)
         source = install / "steamapps" / "workshop" / "content" / STEAM_APP / wid
+        if not (source / "metadata.xml").is_file():
+            raise ValueError(f"{mod}: SteamCMD 没有下载到 {wid}，检查登录状态和创意工坊 ID")
         if workshop_times([wid])[wid] != timestamp:
             raise ValueError(f"{mod}: workshop item changed during download, retry")
         if update_lock:
@@ -180,8 +213,8 @@ def fetch(mod, update_lock=False, confirmed_name=None):
             name = confirmed_name or (next(iter(names)) if len(names) == 1 else None)
             if not name:
                 raise ValueError("Use --register-name after confirming the actual RegisterMod name")
-            lock = {**lock, "directory": f"{xml.findtext('directory')}_{wid}", "version": xml.findtext("version"),
-                    "register_name": name, "time_updated": timestamp}
+            lock = {**lock, "directory": f"{xml.findtext('directory')}_{wid}", "name": xml.findtext("name"),
+                    "version": xml.findtext("version"), "register_name": name, "time_updated": timestamp}
             if not SEGMENT.fullmatch(lock["directory"]) or not lock["version"]:
                 raise ValueError("Downloaded metadata has an invalid directory or version")
             lock.pop("register_name_confirmed", None)
@@ -207,8 +240,8 @@ def original(mod, lock):
     return path
 
 
-def patches(mod):
-    paths = sorted((ROOT / "patches" / mod).glob("*.patch"))
+def patches(mod, root=ROOT):
+    paths = sorted((root / "patches" / mod).glob("*.patch"))
     for index, patch in enumerate(paths, start=1):
         name = PATCH.fullmatch(patch.name)
         if not name or int(name[1]) != index:
@@ -349,18 +382,22 @@ def main():
         if command == "fetch":
             sub.add_argument("--update-lock", action="store_true")
             sub.add_argument("--register-name")
+            sub.add_argument("--workshop-id")
         if command == "export":
             sub.add_argument("--name", default="wiring")
         if command == "deploy":
             sub.add_argument("--mods-dir", type=Path, action="append")
             sub.add_argument("--sdk", type=Path)
     commands.add_parser("status")
+    commands.add_parser("login")
     args = parser.parse_args()
     try:
         if args.command == "fetch":
-            if args.register_name and not args.update_lock:
-                parser.error("--register-name requires --update-lock")
-            fetch(args.mod, args.update_lock, args.register_name)
+            if (args.register_name or args.workshop_id) and not args.update_lock:
+                parser.error("--register-name and --workshop-id require --update-lock")
+            fetch(args.mod, args.update_lock, args.register_name, args.workshop_id)
+        elif args.command == "login":
+            login()
         elif args.command == "work":
             work(args.mod)
         elif args.command == "export":

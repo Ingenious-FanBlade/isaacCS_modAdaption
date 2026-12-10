@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["classification", "register_name", "callbacks", "render_reads", "wiring", "directory_references"],
+  "properties": {
+    "classification": {"enum": ["content", "direct", "wiring", "needs-upstream"]},
+    "register_name": {"$ref": "#/$defs/text"},
+    "callbacks": {
+      "type": "object",
+      "propertyNames": {"pattern": "^(?:MC|CLIENT)_[A-Z0-9_]+$"},
+      "additionalProperties": {"$ref": "#/$defs/text"}
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["name", "task", "summary"], "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/$defs/text"},
+          "task": {"$ref": "#/$defs/slug"},
+          "summary": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "render_reads": {"$ref": "#/$defs/keys"},
+    "offline_hooks": {"$ref": "#/$defs/keys"},
+    "wiring": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["point", "task", "hook", "implementation"], "additionalProperties": false,
+        "properties": {
+          "point": {"$ref": "#/$defs/text"},
+          "task": {"$ref": "#/$defs/slug"},
+          "hook": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\(.*\\)$"},
+          "implementation": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "known_limitations": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "directory_references": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "notes": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+  },
+  "$defs": {
+    "slug": {"type": "string", "maxLength": 100, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "keys": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"}}
+  }
+}

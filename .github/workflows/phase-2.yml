@@ -1,0 +1,71 @@
+name: Phase 2
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install static check dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4
+          python3 -m pip install -r tools/phase2/requirements.txt
+          archive="$RUNNER_TEMP/lua-language-server.tar.gz"
+          curl -fsSL --retry 3 https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua-language-server-3.19.2-linux-x64.tar.gz -o "$archive"
+          echo "93ad326b10f6c00911dd8c450fa098332dbd8f9f45d1052f5636a2d54479b947  $archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/luals"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/luals"
+      - run: python3 tools/check_phase2.py static --luals "$RUNNER_TEMP/luals/bin/lua-language-server"
+      - run: python3 tools/test_phase2.py
+      - run: python3 tools/test_phase3.py
+
+  decl-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install declaration check dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4
+          python3 -m pip install -r tools/phase2/requirements.txt
+      - name: Load adapters and compare declaration manifests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            args+=(--base "$BASE_SHA" --head "$HEAD_SHA" --pr "$PR_NUMBER")
+          fi
+          python3 tools/check_phase2.py decl-check "${args[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: declaration-manifest-${{ github.run_attempt }}
+          path: |
+            .phase2/manifest.json
+            .phase2/manifest.diff
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'pull_request'
+        with:
+          name: declaration-pr-report-${{ github.run_attempt }}
+          path: .phase2/report.json
+          include-hidden-files: true
+          if-no-files-found: error

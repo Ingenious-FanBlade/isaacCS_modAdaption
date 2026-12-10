@@ -6,6 +6,8 @@ scope:
   - adapters/player-card/scenarios/local_card.lua
 depends_on: [player-card-wiring]
 declarations: []
+local_only:
+  player.name: 通过 GetLocalPlayer 取本机身体，角色名称来自该身体或本地角色配置
 failure_modes:
   - 客机 HUD 显示房主角色名
   - 客机本地身体存在但实例名称为空，HUD 只显示 Player 标签
