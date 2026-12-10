@@ -1,0 +1,18 @@
+id: rangevis-wiring
+mod: rangevis
+kind: wiring
+scope:
+  - patches/rangevis/001-hooks.patch
+  - patches/rangevis/002-charge-player.patch
+  - patches/rangevis/003-swing-tables.patch
+  - patches/rangevis/004-beam-laser.patch
+depends_on: []
+declarations: []
+failure_modes:
+  - 补丁不能应用到锁定的源码
+  - 打完补丁后单机默认模式的瞄准线、蓄力显示或近战挥砍范围与原版不同
+  - 打完补丁后单机牵引光束模式的瞄准激光与原版不同
+acceptance:
+  trigger: ["restart 7", "restart 16", "giveitem c579"]
+  expect: 在锁定版本应用补丁并关闭兼容 Mod。阿撒泻勒的硫磺火射程线、遗骸挥骨棒的范围、英灵剑的挥砍范围和蓄力显示都与补丁前一致；在 MCM 打开牵引光束模式并重启后，瞄准激光的贴图、颜色和长度与补丁前一致，激光不造成伤害。
+size: S

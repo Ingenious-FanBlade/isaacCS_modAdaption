@@ -1,0 +1,19 @@
+{
+  "runtime.version": "Lua 5.4",
+  "workspace.library": [
+    "tools/phase2/sdk",
+    "tools/phase2/types"
+  ],
+  "workspace.ignoreDir": [
+    ".git",
+    ".upstream",
+    "work",
+    ".venv",
+    ".phase1-test",
+    ".phase2",
+    ".phase3",
+    "examples",
+    "tests",
+    "tools"
+  ]
+}

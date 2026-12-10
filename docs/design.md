@@ -1,6 +1,6 @@
 # IsaacCS Mod 适配协作平台设计
 
-最后更新：2026-12-09
+最后更新：2026-12-10
 
 ## 背景与目标
 
@@ -81,7 +81,9 @@ adapters/<mod>/scenarios/<feature>.lua  该任务的 E2E 场景
 tests/<mod>/<feature>_spec.lua          拆分时生成的规格测试，实现者只读
 tools/                                  上游工具（fetch、work、export、deploy、status）、校验、打包脚本
 .github/workflows/                      认领、门禁、检查
+.claude/skills/split-mod/               拆分 skill：流程、拆分规则、mod-api 快照
 .upstream/                              本地缓存，steamcmd 下载的原 Mod（gitignore）
+.phase3/                                本地事实提取结果，来自原 Mod 源码（gitignore）
 work/                                   本地工作目录，原版加全部补丁（gitignore）
 ```
 
@@ -340,48 +342,47 @@ steamcmd +force_install_dir <项目>/.upstream/steam +login <用户名> +worksho
 
 ## 任务拆分
 
-拆分分两个阶段：先用工具提取事实、由 agent 整理成分析表，再按固定规则拆成任务。结果经校验脚本检查、维护者审批后才发布。
+拆分分两个阶段：先用工具列出回调、由 agent 读源码整理成分析表，再按固定规则拆成任务。结果经校验脚本检查、维护者审批后才发布。
+
+分类表、回调分级、接线点判定表和拆分规则只存一份，在 `.claude/skills/split-mod/references/rules.md`，拆分 agent 和维护者都以它为准。本节只说明每一步做什么、为什么这样定。
 
 ### 第 0 步：分类
 
-| 类别 | 判定 | 处理 |
-| --- | --- | --- |
-| 纯内容 Mod | 没有 `main.lua` | 不生成任务 |
-| 可直接适配 | 客机绘制需要的状态都能从公开位置访问，不需要运行时接口 | 生成功能任务，只分发兼容 Mod |
-| 需要接线 | 需要运行时接口，或需要暴露 local 状态 | 先生成接线任务，功能任务依赖它；补丁由管理器在玩家本机打上 |
-| 需上游配合 | 所需改动超出接线范围，或作者明确反对分发补丁 | 标为 `needs-upstream`，不派发 |
+Mod 分为纯内容、可直接适配、需要接线、需上游配合四类。分类决定分发方式：
+
+- 可直接适配：客机绘制需要的状态都能从公开位置访问，只生成功能任务，只分发兼容 Mod。
+- 需要接线：要由管理器在玩家本机给原 Mod 打补丁，所以先有接线任务，功能任务依赖它。只要有一个接线点，整个 Mod 就归为这一类。
+- 需上游配合：所需改动超出接线范围，或作者明确反对分发补丁，标为 `needs-upstream`，不派发。这一类由维护者决定。
 
 ### 第 1 步：分析事实表
 
-先用 Lua AST 工具（如 luaparse 或 tree-sitter-lua）机械提取事实，再交给 agent 解读：
+先由 `tools/phase3/extract.py <mod>` 列出回调，再由 agent 读源码整理其余事实。提取工具读取 `.upstream/<mod>/`，沿用阶段 2 的 tree-sitter-lua 和 `tools/phase2/lua_rules.py` 中的回调注册解析，结果写入 `.phase3/<mod>/facts.json`，它来自原 Mod 源码，不提交。工具只提取两类事实：
 
-- 每个 `AddCallback` 注册的回调 ID，按客机是否放行分级。分级表直接复用 IsaacCS 的 `isaaccs_dispatch.lua` 中的回调清单。
-- 从绘制和 HUD 回调能调用到的函数，以及它们读取的 `mod.xxx` 和 `GetData()` 键。
+- `main.lua` 经字面量 include 加载了哪些文件。
+- 每个回调注册（`AddCallback`、`AddPriorityCallback`，以及 REPENTOGON ImGui 的回调）的回调 ID 和处理函数位置，按客机是否执行分级。分级表复用 IsaacCS `mod_api.cpp` 的放行清单，`tools/phase3/callbacks.py --isaaccs <IsaacCS 工作树>` 可核对两者一致。ImGui 回调由 REPENTOGON 直接调用，不经过联机层放行，在客机也执行。回调 ID 在运行时才算出的标为 `unknown`。
+
+回调分级是 IsaacCS 特有的规定，源码里看不出来，漏掉一个客机回调就会分错整个 Mod，所以写成脚本。其余事实由 agent 从客机执行的回调出发，沿调用链读源码整理：
+
+- 客机可达的函数，以及它们读取的 `mod.xxx`、`GetData()`、Mod 全局表和文件级 local 的键。
 - 这些键在哪些玩法回调中被写入。
-- mod-api 第 8 节列出的风险写法。
+- mod-api 第 8 节列出的风险写法，以及 `rules.md` 判定表里的接线点。
 - `RegisterMod` 的注册名，写入锁定文件的 `register_name`。名字不是字符串字面量（如 `RegisterMod(MOD_NAME, 1)`）时由人确认实际的值。
 - 原 Mod 代码里出现自己目录名的地方，如用目录名拼路径、执行 `luamod <目录名>`。这类代码在带 `_test` 后缀的测试副本里会出错而玩家那边正常，要在分析表里标出。
 
-agent 据此整理功能清单和接线点清单，提交为 `analysis/<mod>.yml`。接线点按以下规则判定：
+这些判断依赖对 Isaac 和 REPENTOGON API 实际作用的理解。静态规则只能靠函数名单，跟不上 REPENTOGON 新增的大量接口，还会让人以为已经查过。阶段 3 早期的提取工具做过这部分，两个创意工坊 Mod 的分析表与提取结果出入很大，最终都以 agent 读源码的判断为准，所以不再静态分析。agent 只读调用链上的代码，不通读整个 Mod，Mod 较大时让子 agent 按回调分头读。据此整理功能清单和接线点清单，提交为 `analysis/<mod>.yml`。
 
-| 发现 | 接线点类型 |
-| --- | --- |
-| 绘制可达代码中的玩法副作用 | 用 `IsClient()` 隔开，或改为意图 |
-| 绘制代码中的 `Isaac.GetPlayer(0)` | 换成 `GetLocalPlayer()` / `IsLocalPlayer()` |
-| Host 玩法回调中的原始键盘输入 | 换成 `Keys` 加 `IsKeyPressed` / `IsKeyTriggered` |
-| 适配层访问不到的状态或显示初始化函数 | 暴露 |
-| Mod 自建 Sprite 在玩法回调中推进 | 移到绘制回调 |
-| 玩法回调中修改配置表 | 记为已知限制，不接线 |
+接线点的判定表见 `rules.md`。它针对 mod-api 规定客机不能做、或联机层无法自动处理的写法：客机可达代码里的玩法副作用和状态写入、取固定玩家，Host 回调里的原始键盘输入，适配层访问不到的 local 状态，玩法回调里推进的自建 Sprite。接线只把这些地方改成钩子，逻辑仍放在适配文件里。玩法回调修改配置表无法靠接线解决，只记为已知限制。
+
+每个接线点写明钩子名、参数和默认实现，如 `H.requestBuy(slot)`，默认实现等于原行为。钩子是接线任务与功能任务之间的接口：接线任务按它修改原 Mod，功能任务按它绑定，规格测试按它打桩，所以在拆分时就要定下来。
 
 ### 第 2 步：拆分规则
 
-- **每个 Mod 的顺序**：骨架由维护者或其 agent 完成，不派发；需要时接着做接线任务；最后是功能任务。
-- **按功能纵向拆**：一个任务对应客机上可见的一样东西，如一个 HUD 面板、一个跟班、一个 Boss 特效，包含它读取的全部声明和需要的意图。不按声明类型横向拆。
-- **上限（初始值，待校准）**：声明不超过约 6 条，意图不超过 2 个，改动不超过约 300 行，人工 2–6 小时。
-- **下限**：整个 Mod 需要声明的状态不超过约 5 条时，整个 Mod 一个任务；过小的功能合并。
-- **独占文件**：每个任务的 `scope` 互不重叠。
-- **可独立验收**：写明触发方式（控制台指令）和期望现象，没有验收条件的任务不合格。
-- **依赖显式**：写在 `depends_on` 里，不能成环。
+规则见 `rules.md`，这里只说明理由：
+
+- **顺序**：骨架由维护者或其 agent 在拆分 PR 里完成，不派发；接线任务在前，功能任务依赖它。功能任务按钩子绑定，钩子要先存在。
+- **按功能纵向拆**：一个任务对应客机上可见的一样东西，包含它读取的全部声明和需要的意图，这样每个任务都能单独在实机上验收。按声明类型横向拆会让一个可见功能分散在几个任务里，谁都验收不了。
+- **上限与下限**：上限限制每个任务的声明数、意图数、改动行数和工时，让一个人能在一两天内完成并审阅完；下限让小 Mod 不被拆碎，避免依赖和审阅的开销超过工作本身。现在的数值是估计的初始值，阶段 4 按实际任务数据调整，见第 4 步。
+- **独占文件、依赖显式、可独立验收**：认领后的任务不会互相冲突，门禁能按 `scope` 检查 PR，维护者能按验收条件判断是否完成。
 
 ### 任务文件
 
@@ -407,16 +408,52 @@ size: M
 
 ### 第 3 步：校验与审批
 
-校验脚本拒绝以下输出：`scope` 重叠、超过上限、缺少验收条件或失败方式、依赖成环、接线点没有归属任务。通过后由维护者审批合并任务 PR，再由 workflow 创建 issue。
+维护者分两次把关。agent 写完 `analysis/<mod>.yml` 后先停下，由维护者确认分类、功能清单和接线点；分类错了，后面的任务都要重拆。确认后 agent 再写任务文件和规格测试，通过校验后提交任务 PR，维护者审批合并，再由 workflow 创建 issue。各类文件的读法和审阅清单见[拆分审阅指南](split-review.md)。
+
+校验脚本在 `tools/tasks.py` 的基础上扩展，拒绝以下输出：
+
+| 检查 | 实现 |
+| --- | --- |
+| 不符合 schema，如缺少验收条件或失败方式、声明超过 6 条 | `tools/tasks.py` 已有 |
+| `scope` 重叠、依赖成环、意图超过 2 个 | `tools/tasks.py` 已有 |
+| 规格测试缺失，或 `spec.case` 与 `failure_modes` 不一一对应 | `static` 已有 |
+| 接线点没有归属任务，或归属任务的 `kind` 不是 `wiring` | 阶段 3 新增 |
+| `render_reads` 中有键不归任何任务：按 `decl-check` 的覆盖规则既没有对应声明，也不在任何任务的 `local_only` 里 | 阶段 3 新增 |
+| 需要声明的状态不超过约 5 条的 Mod 拆出了多个功能任务 | 阶段 3 新增，只警告 |
+
+改动行数和人工时长在拆分时无法机械检查，由维护者审阅时判断。
 
 ### agent 的配置
 
-拆分 agent 用一个专门的 skill 驱动，内容包括：mod-api 文档、上面的分类表与拆分规则、任务文件的 JSON Schema、2–3 个手工拆分的示例 Mod、校验脚本。agent 只能输出符合 schema 的文件，校验失败时自行修正后重交。
+拆分 agent 不单独开发。维护者在本地用 Claude Code 加载仓库里的 `split-mod` skill，运行 `/split-mod <mod>`。
+
+- **只在本地运行**：拆分要读原 Mod 源码，源码只能由维护者经 steamcmd 下载到 `.upstream/`，GitHub 托管 runner 拿不到，所以拆分不放进 GitHub Actions。
+- **复用现成能力**：读源码、运行工具、按校验报错自行修正、开分支提交 PR，都由 Claude Code 完成。Mod 较大时可以让子 agent 按功能分头读源码。
+- **工具与 skill 分工**：回调分级和校验写成脚本，结果可重复；客机可达代码、读取的状态、风险写法、分类、按功能分组、判定接线点、写失败方式和规格测试由 agent 判断。agent 在检查点列出客机可达函数和读取的键，每条带源码位置，维护者据此抽查。
+
+skill 放在 `.claude/skills/split-mod/`，与其他文件一样经 PR 审阅：
+
+| 文件 | 内容 |
+| --- | --- |
+| `SKILL.md` | 流程：`fetch`、`extract`、分类、写分析表、等维护者确认、写任务文件和规格测试、校验、提交 PR |
+| `references/rules.md` | 分类表、接线点判定表、拆分规则 |
+| `references/mod-api.md` | IsaacCS `docs/mod-api.md` 的固定快照，记录基线提交和规范化换行后的 SHA-256，做法同阶段 2 的 SDK 快照 |
+| `references/spec-guide.md` | 规格测试的写法，`spec.game` 能模拟的范围 |
+
+- 规则只存一份。skill 落地后，第 0–2 步的表格与规则以 `references/rules.md` 为准，本文档只保留理由并引用它，避免两处不一致。
+- 示例不复制进 skill。`SKILL.md` 直接指向阶段 1 留在 `analysis/`、`tasks/`、`tests/` 下的产物。
+- 逻辑放在 Python 工具和普通 Markdown 里，`SKILL.md` 只编排流程，换用其他 agent 时仍可照用。
+- 同一个 PR 还包括骨架 `adapters/<mod>/main.lua`、`metadata.xml` 和 `upstream/<mod>.lock`，它们同属维护者文件。
+- 注册名不是字面量、是否标为 `needs-upstream` 这类判断，由 agent 列出依据，交给维护者决定。
+
+agent 只能输出符合 schema 的文件，校验失败时自行修正后重交。
 
 ### 第 4 步：校准
 
-- 先手工拆 2–3 个 Mod 作为示例，这一步对效果影响最大。
-- 持续统计：任务被放弃或退回的比例、PR 改动行数分布、`/request-scope` 和 `/request-hook` 的次数。超出预期时调整上限和下限。
+- 示例对效果影响最大。现在有四个：阶段 1 的两个原创样例，以及阶段 3 拆分的两个创意工坊 Mod（rangevis、restart-until-special-room）。`SKILL.md` 直接指向它们。
+- 进入阶段 4 之前，用 `/split-mod` 交互拆分一个新的、比前两个创意工坊 Mod 更大的 Mod，经维护者在检查点和 PR 里审阅通过，作为 skill 的验收。
+- 留一法评估（可选）：`tools/phase3/evaluate.py <mod>` 把工作区复制到仓库外的临时目录，删掉目标 Mod 在 `analysis/`、`tasks/`、`tests/`、`adapters/`、`patches/`、`examples/solutions/` 下的答案和 Markdown 里提到它的行，另一个示例照常保留；再用 `claude -p` 运行 `/split-mod <mod> --headless`，跳过人工检查点，校验产物并与手工拆分逐项比较，结果写入 `.phase3/eval/`。它用于修改 skill 后比较前后的产物，不是阶段关口，也不必每次改动都跑：两个原创样例太小，考得好不能说明真实 Mod 也拆得好，每跑一个 Mod 也要几美元的用量。`--headless` 只为它而设，日常拆分仍交互运行。
+- 上下限在阶段 3 不校准：阶段 1 的两个样例主文件只有 7 行和 12 行，阶段 3 的两个创意工坊 Mod 也都只用到下限。阶段 4 起按实际任务持续统计：任务被放弃或退回的比例、PR 改动行数和实际工时的分布、`/request-scope` 和 `/request-hook` 的次数，超出预期时调整上限和下限。
 
 ## 质量保障与测试
 
@@ -428,11 +465,13 @@ size: M
 | --- | --- | --- | --- |
 | L0 认领 `task-gate` | GitHub | 作者、任务状态、文件范围 | 硬性 |
 | L1 静态 `static` | GitHub 托管 runner | Lua 语法；用 lua-language-server 加 SDK 自带的 LuaCATS 注解检查类型；禁止 `debug.*`；规格测试通过 | 硬性 |
-| L2 声明 `decl-check` | GitHub 托管 runner | 用独立 Lua 解释器运行适配开发包里的声明检查器，给 Isaac 全局对象和 `WhenModLoaded` 打桩后加载兼容 Mod，以假的 Mod 对象和钩子表调用其回调，不需要原 Mod 源码；生成规范化声明清单，将它与主干的差异贴到 PR；检查全局预算（每端清单不超过 60 KiB，扩展键不超过 64 个）；绘制读取覆盖检查 | 硬性 |
+| L2 声明 `decl-check` | GitHub 托管 runner | 用独立 Lua 5.4 和 Isaac 全局对象、`WhenModLoaded`、原 Mod 对象及钩子桩分别加载 Host 和客机的兼容 Mod；生成规范化声明清单，将它与主干的差异贴到 PR；检查全局预算（每端清单不超过 60 KiB，扩展键不超过 64 个）；检查绘制读取覆盖 | 硬性 |
 | L2 补丁 `patch-apply` | self-hosted runner，维护者打标签后触发 | 用 steamcmd 下载锁定版本的原 Mod，检查补丁能否按顺序打上 | 改了补丁的 PR 硬性 |
 | L3 风险写法 | 规则脚本加 AI 审查 | 按 mod-api 8.2 节逐条检查：绘制回调写已声明的键、`set` 有副作用、给已声明的键补默认值、对已声明的 list 调 `table.sort` 等。能写成 AST 规则的写成规则，其余由 Claude Code GitHub Action 对照任务定义审查 | 规则命中为硬性，AI 意见供参考 |
 | L4 实机 E2E `e2e-evidence` | 贡献者本地或维护者的 self-hosted runner | 场景脚本加诊断日志，见下文 | 硬性 |
 | L5 人工与集成 | 维护者、定时任务 | 合并前看截图和声明清单差异；每晚启用全部适配包跑握手和基础场景，检查清单大小、ID 冲突、适配包之间的相互影响 | 硬性 |
+
+阶段 2 的检查器随适配仓库交付，使用固定的 API 2 SDK 快照。离线预算按已知的 Mod 元数据与声明记录计算。引擎分配的内容 ID 和完整握手预算在实机集成中核验。L3 在阶段 2 运行可通过 AST 识别的规则，覆盖适配代码和仓库原创样例打补丁后的代码。动态索引、跨模块调用和创意工坊源码仍依赖人工审阅及实机验收。阶段 4 发布适配开发包后切换 SDK 来源。
 
 ### 单元测试不能替代实机 E2E
 
@@ -451,6 +490,8 @@ size: M
 ### 规格测试
 
 沿用 IsaacCS 的约定"先列出失败方式，再写代码"：拆分 agent 在拆分时写出每个任务的 `failure_modes` 和对应的 `tests/<mod>/<feature>_spec.lua`。测试文件不在任务的 `scope` 内，实现者只能读、不能改，测试代表的是任务要求而不是实现者的理解。
+
+`spec.fixture` 和 `spec.patched` 只在锁定文件的来源为仓库内原创样例时可用。创意工坊 Mod 的源码不进仓库，CI 也不下载，它的规格测试不能加载原 Mod，只能按分析表定下的钩子接口为钩子表 `H` 和原 Mod 的 mod 对象打桩，测试功能文件的声明、`get`/`set` 和意图 handler。接线补丁的正确性由 `patch-apply` 和实机 E2E 验证。
 
 ### 绘制读取覆盖检查
 
@@ -492,6 +533,7 @@ return {
 | --- | --- | --- |
 | `task-gate`、认领命令 | `pull_request_target`、`issue_comment` | 有写权限，因此不 checkout、不执行 PR 代码，只调用 API |
 | `static`、`decl-check`、规格测试 | `pull_request` | 会执行 PR 中的 Lua 代码。来自 fork 的 PR 只有只读 token、没有 secrets，在 GitHub 托管 runner 上一次性运行 |
+| 声明差异评论 | `workflow_run` | 默认分支上的脚本只读取声明产物文本，通过 GitHub API 核对当前 PR、来源仓库和提交后更新评论 |
 | `patch-apply`（需要用 steamcmd 下载原 Mod） | 维护者审阅后打标签，在 self-hosted runner 上运行 | 使用 runner 上缓存的 steamcmd 登录；Actions 里不存 Steam 凭据 |
 | self-hosted runner 上的实机 E2E | 维护者审阅后打 `run-e2e` 标签 | 放在虚拟机里运行，每次运行后还原；绝不对 fork PR 自动运行 |
 
@@ -521,10 +563,13 @@ return {
 | 兼容 Mod 取得原 Mod 的对象 | IsaacCS 新增 `IsaacCS.WhenModLoaded(注册名, fn)`（api 2），以 `RegisterMod` 的注册名识别原 Mod，重名时不调用；不用全局表会合，原 Mod 一侧不加登记代码 |
 | 测试副本里的原 Mod | `deploy` 给复制品的文件夹名和 `metadata.xml` 的 `<name>` 加 `_test` 后缀，避免被创意工坊同步覆盖 |
 | 测试放行标准 | 合并前必须通过实机 E2E，单元测试不能替代 |
+| 拆分 agent 的形态 | 维护者在本地用 Claude Code 加载仓库内的 `split-mod` skill，不自建 agent，不在 GitHub Actions 中运行 |
+| 拆分时的静态分析 | 只用脚本列出回调并按客机是否执行分级；客机可达代码、读取的状态和风险写法由 agent 读源码判断 |
+| 创意工坊接线任务的规格用例 | 不能离线测试的失败方式用 `spec.manual(名称, "patch-apply" 或 "e2e")` 标出，由补丁检查和实机 E2E 验证；只限创意工坊 Mod 的接线任务，仓库原创样例仍写真正的用例 |
+| 拆分上限与下限 | 阶段 3 沿用初始值，阶段 4 按实际任务数据调整 |
 
 ### 待定
 
-- [ ] 拆分上限与下限（见“第 2 步：拆分规则”）现在的数值是估计的初始值，待手工拆完 2–3 个 Mod 后校准。
 - [ ] 首批适配的 Mod 名单。
 
 ## 实施路线
@@ -536,11 +581,11 @@ return {
 flowchart TB
   P1["<b>阶段 1 · 最小流程（下一步）</b><br/>任务 schema、任务文件生成 issue、/claim 等命令、task-gate、ruleset、过期释放、上游工具<br/>IsaacCS 侧实现 WhenModLoaded（api 2，按注册名识别）<br/>手工拆分 2 个 Mod 试运行；实机 E2E 与补丁检查暂由维护者手动执行"]
   P2["<b>阶段 2 · 静态检查</b><br/>static：语法、LuaCATS 类型、规格测试；decl-check：离线声明检查与清单差异评论<br/>L3 风险写法规则、规格测试框架、绘制读取覆盖检查"]
-  P3["<b>阶段 3 · 拆分 agent</b><br/>AST 事实提取工具、拆分 skill、任务校验脚本<br/>以阶段 1 的手工拆分为示例，再新拆 1–2 个 Mod"]
-  P4["<b>阶段 4 · 实机 E2E 自动化与网站</b><br/>IsaacCS 侧：场景运行器、比较器、适配开发包发布<br/>适配仓库侧：e2e-evidence 与 patch-apply 检查、self-hosted runner、看板网站"]
+  P3["<b>阶段 3 · 拆分 agent</b><br/>回调提取 extract.py、split-mod skill（本地 Claude Code 运行）、校验扩展<br/>新拆两个创意工坊 Mod 作为示例，再用 skill 交互拆分一个更大的 Mod 验收"]
+  P4["<b>阶段 4 · 实机 E2E 自动化与网站</b><br/>IsaacCS 侧：场景运行器、比较器、适配开发包发布<br/>适配仓库侧：e2e-evidence 与 patch-apply 检查、self-hosted runner、看板网站<br/>按实际任务数据调整拆分上下限"]
   P1 -->|"关口：两个 Mod 的任务完整走通从认领到合并"| P2
   P2 -->|"关口：试运行的 PR 全部通过 static 与 decl-check"| P3
-  P3 -->|"关口：agent 对已手工拆分的 Mod 给出的拆分经维护者审阅可接受"| P4
+  P3 -->|"关口：用 /split-mod 交互拆分的新 Mod 经维护者在检查点和 PR 审阅通过"| P4
 
   classDef keep fill:#e3effc,stroke:#1f6feb,stroke-width:2px,color:#000000
   class P1 keep

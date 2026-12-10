@@ -1,0 +1,16 @@
+id: restart-until-special-room-wiring
+mod: restart-until-special-room
+kind: wiring
+scope:
+  - patches/restart-until-special-room/001-hooks.patch
+  - patches/restart-until-special-room/002-render-update.patch
+depends_on: []
+declarations: []
+failure_modes:
+  - 补丁不能应用到锁定的源码
+  - 打完补丁后单机 Ctrl+R 不再重开到想要的特殊房间
+  - 打完补丁后单机 R 菜单不能打开或改不了设置
+acceptance:
+  trigger: ["restart 0", "在第 1 层按 R 打开菜单并改设置", "按 Ctrl+R"]
+  expect: 在锁定版本应用补丁并关闭兼容 Mod。R 菜单能打开、改动生效；Ctrl+R 反复重开，停在起始房间旁有所选特殊房间的种子上，与补丁前一致。
+size: S

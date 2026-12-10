@@ -4,6 +4,10 @@ callbacks:
   MC_POST_RENDER: 读取 mod.rooms 并绘制计数
   MC_POST_GAME_STARTED: 初始化 mod.rooms
   MC_POST_NEW_ROOM: 递增 mod.rooms
+features:
+  - name: 房间计数 HUD
+    task: room-tally-counter
+    summary: 客机 HUD 显示 Host 的房间计数
 render_reads: [mod.rooms]
 wiring: []
 directory_references: []

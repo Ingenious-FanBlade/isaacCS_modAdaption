@@ -1,0 +1,29 @@
+name: Declaration comment
+
+on:
+  workflow_run:
+    workflows: [Phase 2]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: isaaccs-declaration-comment-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Update the PR declaration comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/phase2_comment.py

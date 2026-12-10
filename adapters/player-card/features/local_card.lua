@@ -1,3 +1,10 @@
+---@class PlayerCardHooks
+---@field getPlayer fun(): EntityPlayer?
+---@field getPlayerName fun(player: EntityPlayer): string
+
+---@param cs IsaacCS
+---@param mod table
+---@param hooks PlayerCardHooks
 return function(cs, mod, hooks)
   hooks.getPlayer = cs.GetLocalPlayer
   local original = hooks.getPlayerName

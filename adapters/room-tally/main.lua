@@ -1,3 +1,4 @@
+---@type IsaacCS
 local cs = include("isaaccs_sdk")
 local compat = RegisterMod("Phase 1 Room Tally Compat", 1)
 cs.Declare(compat, "1.0.0")
