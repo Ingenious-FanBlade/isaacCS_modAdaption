@@ -1,0 +1,18 @@
+id: samael-wiring-bargaining
+mod: samael
+kind: wiring
+scope:
+  - patches/samael/014-deal-display.patch
+depends_on: [samael-wiring-screens]
+declarations: []
+failure_modes:
+  - 补丁不能应用到锁定的源码
+  - 打完补丁后单机交易的价格、奖励图标或数量与原版不同
+  - 打完补丁后单机生成交易时多生成了实体或多从道具池抽取了道具
+acceptance:
+  trigger:
+    - 在锁定版本应用补丁，关闭兼容 Mod
+    - 以 Samael 开局，给 Spirit of Bargaining 后清理房间直到出现交易
+    - 给 TMTRAINER（giveitem c721）后再出现交易
+  expect: 交易实体上的价格、奖励图标和数量与补丁前一致，故障道具的价格照常变化；同一种子下交易给出的奖励与补丁前一致，房间里没有多出实体。
+size: M

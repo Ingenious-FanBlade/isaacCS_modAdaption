@@ -1,0 +1,262 @@
+classification: wiring
+register_name: Samael
+callbacks:
+  MC_POST_RENDER: >-
+    SamaelMod 上有十余个：加载失败警告（main.lua:24，读 mod.SAVE_STATE，客机恒为 nil 会误报，并用 Isaac.GetPlayer() 判断角色）、
+    声音压制（lib.lua:910）、渐隐精灵（fade.lua:345，在绘制里 Isaac.Spawn 余烬粒子）、主动道具 HUD（renderActive.lua:470）、
+    结局过场（samael_ending.lua:395）、Punishment of the Grave 复活遮罩（punishment_of_the_grave.lua:93）、假死日记屏（thanatosis.lua:325）、
+    XIII 逆位闪白（xiii_reversed.lua:448）、Fragment 淡入（fragment.lua:1554）、Fragment 传送门同步（fragment.lua:1742，可能调用 ReserveRoom → MakeRedRoomDoor）、
+    死神挑战 HUD（the_reaper.lua:113）。DSS 菜单（dssmenucore.lua:1977、3005）挂在 RegisterMod("Dead Sea Scrolls (Samael)") 返回的另一个对象上，客机不运行；
+    同一对象上 Host 的 MC_POST_PEFFECT_UPDATE（dssmenucore.lua:2993）在菜单打开时冻结每个玩家
+  MC_GET_SHADER_PARAMS: >-
+    SamaelMod 上两个：暂停界面上的主动道具 HUD（active_item_rendering.lua:35）和解锁成就弹窗（unlock_popup_renderer.lua:157，队列是文件级 local）。
+    暂停界面完成标记（pause_screen_completion_marks_api.lua:1076）挂在 RegisterMod("Pause Screen Completion Marks") 返回的另一个对象上，客机不运行；
+    有 REPENTOGON 时它只画 Samael 自定义的 Ending 标记便签，常规完成标记由原生暂停界面显示（vanilla_completion_marks.lua:242）
+  MC_POST_PLAYER_RENDER: >-
+    镰刀蓄力条（samael.lua:4530，自建 Sprite 只在绘制里推进）、假死尸体（thanatosis.lua:296，经 mod:SamaelDeathHandler 生成实体、播音效、调用 player:AnimateAppear()）、
+    遗忘之魂锁链（remembrance_of_the_forgotten.lua:297）、Thanatos 棺材锁链（thanatos.lua:231）；
+    移除服装（samael.lua:776）和渡船房冻结玩家（ferryman_room.lua:42）只依赖 Host 写的键，客机不执行
+  MC_POST_NPC_RENDER: >-
+    镰刀 NPC 传送时隐藏（samael.lua:2046，经 mod:UpdateScythePosition 写镰刀的 Position、Velocity 和玩家 GetData 的方向键，scythe.Parent 未判空）、
+    水面倒影时隐藏镰刀（samael.lua:2347，只切 Visible）、讨价还价交易的价格和奖励图标（bargaining.lua:1703，读带 Sprite 和闭包的 bargainingDealData）、
+    击杀以撒/羔羊的 Cut 音效（samael.lua:5947）
+  MC_POST_KNIFE_RENDER: >-
+    投掷镰刀和 Ludo 镰刀的刀刃覆盖层（samael.lua:5000、5180）。刀刃是 Host 在玩法回调里用 LoadThrownScytheSprite（samael.lua:3919）建的 Sprite，
+    存在刀实体的 GetData，客机缺少单独着色的刀刃覆盖层；整柄着色时不需要覆盖层。两个函数里写 Position 的分支依赖未声明的键，客机不执行这些分支
+  MC_POST_FAMILIAR_RENDER: >-
+    Memento Mori 符印的 Emoji Glasses 图标（memento_mori_emoji_glasses.lua:227，仅两端都装了 Fiend Folio 时注册）、遗忘之魂锁链（remembrance_of_the_forgotten.lua:289）、
+    Sigil of Lilith 假玩家的服装（sigil_of_lilith.lua:1066，按名字查文件级 local LilithBabies）、Thanatos 棺材锁链（thanatos.lua:222、231）
+  MC_POST_TEAR_RENDER: Memento Mori 路径泪弹和 Pop 泪弹的位置修正（memento_mori.lua:3202、3389），在绘制里写 Position、Velocity，依赖未声明的键，客机不执行
+  MC_POST_PICKUP_RENDER: >-
+    被镰刀抓取的拾取物重绘（samael.lua:2601）；骨袋和遗忘头骨钉住位置（bag_o_bones.lua:294、remembrance_of_the_forgotten.lua:364）只写位置，依赖未声明的键，客机不执行
+  MC_POST_EFFECT_RENDER: 幽灵模式的紫色脉冲（samael.lua:3763），只用效果自身的 Sprite 和 FrameCount，客机照常
+  MC_POST_BOMB_RENDER: >-
+    火箭炸弹转向（注册时取到 samael.lua:3903 的 mod:BombUpdate；memento_mori.lua:474 的同名函数只注册在 MC_POST_BOMB_UPDATE），写 Velocity，依赖未声明的键，客机不执行
+  MC_POST_LASER_RENDER: samael.lua:4811 的函数体已注释，无操作
+  MC_POST_PEFFECT_UPDATE: >-
+    约 620 个玩法回调（更新、初始化、伤害、碰撞、使用道具、换房换层等）只在 Host 执行，写入客机绘制所读的 GetData 键和文件级 local；
+    存档在 MC_POST_PLAYER_INIT 读取，客机上 mod.PERSISTENT_DATA 保持空表
+features:
+  - name: 加载失败警告、镰刀传送隐藏、Fragment 传送门同步和死亡演出里的副作用只在 Host 运行；Host 打开 DSS 菜单只冻结自己
+    task: samael-host-only
+    summary: 客机不再误报“无法读取存档”，不在本机改地图、移动镰刀或生成血雾骨渣；Host 打开 Samael 的设置菜单时远端玩家照常行动；Host 其余行为照常
+  - name: 镰刀蓄力条
+    task: samael-charge-bar
+    summary: 客机在每个 Samael 头上看到与 Host 一致的蓄力条和海王星蓄力
+  - name: 投掷镰刀与 Ludo 镰刀的刀刃、被镰刀抓取的拾取物
+    task: samael-scythe-visuals
+    summary: 客机在本地按玩家的镰刀款式和颜色建刀刃，投掷出去的镰刀可见；被抓取的拾取物不再闪烁
+  - name: Tainted Samael 的灵魂计数与 Emoji Glasses 符印
+    task: samael-memento-mori
+    summary: 客机在 Memento Mori 口袋道具上看到长子权灵魂数；装了 Fiend Folio 时符印的表情图标与 Host 一致
+  - name: Thanatos 棺材锁链、遗忘之魂锁链、Sigil of Lilith 假玩家服装
+    task: samael-familiar-visuals
+    summary: 客机画出跟班之间的锁链，Lilith 宝宝戴上对应角色的服装
+  - name: 死神挑战 HUD
+    task: samael-reaper-hud
+    summary: 挑战 The Reaper 中客机显示本局救下和失去的灵魂数，以及 Host 存档里的最好记录
+  - name: 假死尸体与日记屏、击杀以撒和羔羊的音效
+    task: samael-death-scenes
+    summary: 客机在假死期间看到倒地的尸体动画和马丸的日记屏，听到 Samael 的死亡音效和击杀以撒、羔羊时的 Cut 音效
+  - name: Punishment of the Grave 复活遮罩
+    task: samael-grave-revive
+    summary: 复活期间客机屏幕变暗、显示复活光柱并重绘玩家，开头有白色闪光
+  - name: 结局过场、XIII 逆位闪白、Fragment 淡入、解锁成就弹窗
+    task: samael-screen-overlays
+    summary: 客机与 Host 一起看到这些全屏演出，结局时客机也隐藏 HUD
+  - name: 渐隐精灵（死神雕像、Samael 消散、死亡交易的道具）
+    task: samael-fading-sprites
+    summary: 客机在本地播放同样的消散精灵和蜡烛音效，余烬粒子仍由 Host 生成
+  - name: 讨价还价交易的价格和奖励图标
+    task: samael-bargaining-deals
+    summary: 客机在交易实体上看到与 Host 一致的价格、奖励图标和数量
+  - name: 暂停界面的 Ending 完成标记便签
+    task: samael-pause-marks
+    summary: 客机本地暂停时，按本机角色显示 Host 存档里的 Ending 标记便签，进入选项子菜单时隐藏；主动道具 HUD 的暂停变暗也按本机暂停菜单进行
+render_reads:
+  - mod.SAVE_STATE
+  - data.samaelScytheCharge
+  - data.samaelScytheMaxCharge
+  - data.neptunusCharge
+  - data.samaelScytheType
+  - data.samaelScytheColor
+  - data.samaelScytheShouldColorHandle
+  - data.samaelPickupActualPos
+  - data.samaelPickupCountDown
+  - data.samaelScytheKnifeBladeSprite
+  - data.samaelLudoBladeSprite
+  - data.mementoMoriSouls
+  - data.EmojiGlassesEffect
+  - data.emojiSigilShootAngle
+  - data.emojiGunFlip
+  - data.emojiSigilNoFlip
+  - data.mementoMoriSigilEmojiMovement
+  - data.thanatosCoffin
+  - data.thanatosParent
+  - data.samaelRotfData
+  - data.sigilOfLilithBaby
+  - data.sigilOfLilithBabyInfo
+  - run.lostSouls
+  - persistent.reaperChallenge
+  - player.fakeDeath
+  - data.samael
+  - mod.SamaelPotgRevive
+  - data.potgReviveLight
+  - mod.SamaelEndingScreen
+  - mod.SamaelFlashSeq
+  - mod.SamaelUnlockPopup
+  - mod.SamaelFadeEvents
+  - data.bargainingDealDisplay
+  - mod.SamaelCustomMarkData
+offline_hooks: [runsGameplay, loadThrownScytheSprite, lilithBabies, isLocalPlayer, pauseScreenPlayer, pauseMenuState]
+wiring:
+  - point: main.lua:24 mod:FailedLoadWarning（MC_POST_RENDER）整段：客机上 mod.SAVE_STATE 恒为 nil，误报存档错误；还用 Isaac.GetPlayer() 判断是否常驻显示
+    task: samael-wiring
+    hook: runsGameplay()
+    implementation: 默认返回 true；函数开头加 if not hooks.runsGameplay() then return end。兼容 Mod 绑定为 not IsClient()
+  - point: samael.lua:2046 HideScytheWhileTeleporting（MC_POST_NPC_RENDER）整段：经 mod:UpdateScythePosition 写镰刀、刀刃和子镰刀的 Position、Velocity，以及玩家 GetData 的 samaelScytheTargetRot、samaelScytheLastCardinalDirection 等 Host 也写的键；scythe.Parent:ToPlayer() 未判空
+    task: samael-wiring
+    hook: runsGameplay()
+    implementation: 同一个钩子；函数开头不满足时返回，Host 照常执行
+  - point: fragment.lua:1742 mod:FragmentPortalSync（MC_POST_RENDER）整段：客机在 Fragment 入口房间暂停时经 GetFragmentCombatRoomIndex（fragment.lua:456）可能调用 mod:ReserveRoom → level:MakeRedRoomDoor，并写 usedFragmentPortal
+    task: samael-wiring
+    hook: runsGameplay()
+    implementation: 同一个钩子；函数开头不满足时返回。usedFragmentPortal 的唯一写入者是 Host 的这个绘制回调，Host 上必须照常执行
+  - point: samael.lua:599 mod:SamaelDeathHandler 里的 Isaac.Spawn、lib.BoneGibsBurst、mod:FadeSamaelSpecial 和 GetData().mementoMoriFade 写入（假死时经 thanatosis.lua:296 的绘制回调调用），以及 thanatosis.lua:318 的 player:AnimateAppear()
+    task: samael-wiring
+    hook: runsGameplay()
+    implementation: 同一个钩子；只把这些副作用包进 if hooks.runsGameplay() then … end，音效和尸体动画的绘制照常在两端执行
+  - point: samael.lua:5957 IsaacDeath2（MC_POST_NPC_RENDER）里写 GetData().samaelTrail.Position，客机上 samaelTrail 为 nil 会报错
+    task: samael-wiring
+    hook: runsGameplay()
+    implementation: 同一个钩子；只把这一行包进去，Cut 音效照常在两端播放
+  - point: samael.lua:3919 文件级 local 函数 LoadThrownScytheSprite（按玩家 GetData 的 samaelScytheType 给 Sprite 装投掷镰刀的 anm2 和贴图），客机要用它重建刀刃
+    task: samael-wiring
+    hook: loadThrownScytheSprite(player, sprite, bladeOnly)
+    implementation: 把原函数挂到钩子表上，默认实现就是原函数；原 Mod 的调用处不变。兼容 Mod 不替换，只在客机调用
+  - point: sigil_of_lilith.lua 文件级 local 表 LilithBabies（宝宝名字 → 服装 Sprite 等显示数据），客机按同步的名字查表
+    task: samael-wiring
+    hook: lilithBabies()
+    implementation: 返回 LilithBabies 活表；原 Mod 照常读写。兼容 Mod 不替换
+  - point: >-
+      lib.lua:904 lib.SuppressSound 先让声音播出、再在 MC_POST_RENDER（lib.lua:910）里逐帧 Stop。联机层采集的是 Host 的播放意图，播出后才停的声音仍会发给客机。
+      另有三处在触发声音之后才调用压制：samael.lua:4873-4876（beam:Update() 之后压制激光嗞声）、ferryman_room.lua:200（MakeRedRoomDoor 之后）、fragment.lua:1009（ShowHallucination 之后）
+    task: samael-wiring
+    hook: SuppressSound(sound, frames)
+    implementation: >-
+      改逻辑：lib.lua 加一个 MC_PRE_SFX_PLAY 回调，声音在 SoundsToSuppress 的压制窗口内时返回 false 取消播放，原来的 Stop 保留兜底；
+      三处调用挪到触发声音的那一行之前（samael.lua 挪到 FireTechLaser 之前）。单机时这些声音原本就被立刻停掉，听感不变。只影响 Host，不需要功能任务绑定
+  - point: dssmenucore.lua:2993 DisablePlayerControlsInMenu（Host 的 MC_POST_PEFFECT_UPDATE）在 DSS 菜单打开时给每个玩家设 ControlsCooldown，Host 打开菜单会冻住远端玩家
+    task: samael-wiring
+    hook: isLocalPlayer(player)
+    implementation: >-
+      默认返回 true。dssmenu.lua 的 MenuProvider 新增 IsLocalPlayer(player)，转调钩子；DisablePlayerControlsInMenu 的 open 条件加上
+      MenuProvider.IsLocalPlayer(player)，不满足时清掉 MenuDisabledControls。单机和本地多人仍冻结全部玩家。兼容 Mod 绑定为 IsaacCS.IsLocalPlayer
+  - point: pause_screen_completion_marks_api.lua:219、285、492 用 Isaac.GetPlayer(0) 决定显示哪个角色的完成标记，客机上是 Host 的角色
+    task: samael-wiring
+    hook: pauseScreenPlayer()
+    implementation: 默认返回 Isaac.GetPlayer(0)，三处改为调用钩子。兼容 Mod 在客机使用 IsaacCS.GetLocalPlayer()，身体尚未安装时跳过本次绘制，避免对 nil 调用 GetPlayerType
+  - point: >-
+      pause_screen_completion_marks_api.lua:1025 UpdateState 和 renderActive.lua:253 UpdatePauseTrackingState 按 1P 的 ControllerIndex 读按键来推断暂停菜单停在哪一项，
+      客机上读到的是 Host 的设备号，便签和 HUD 变暗的时机会错
+    task: samael-wiring
+    hook: pauseMenuState()
+    implementation: >-
+      默认返回 nil，两个函数照原来推断。钩子返回 PauseMenuStates 时改按它设定状态、不再读按键：CLOSED 时之前在显示则进 UNPAUSING，否则 UNPAUSED；
+      OPEN 时为 RESUME；OPTIONS 时为 IN_OPTIONS。兼容 Mod 在客机绑定为 REPENTOGON 的 PauseMenu.GetState()
+  - point: custom_completion_marks.lua 的文件级 local CharData（角色 → 名字、是否 Tainted、自定义标记的 Unlock/Hard）由 Host 读存档和获得标记时写入，GetCustomMarkFrame（:200）读它；客机上为空，Ending 便签永远隐藏
+    task: samael-wiring
+    hook: GetCustomMarkFrame(pType, mark)
+    implementation: >-
+      改逻辑：CharData 改为公开状态 mod.SamaelCustomMarkData，文件内所有读写（ResetCustomMarkDataForFileLoad、GrantMark、Reset*、LoadDataInternal、
+      CheckCustomMarks、GetCustomMarkFrame、GetSaveDataForCustomMarks）照改，每次使用时重新取 mod.SamaelCustomMarkData，不缓存。存档格式不变
+  - point: punishment_of_the_grave.lua 文件级 local doingPotgRevive（TriggerPotg、MC_POST_UPDATE 写，PotgRender 读）；白色闪光由 TriggerPotg 直接调用 mod:FlashFade 在玩法回调里创建
+    task: samael-wiring-screens
+    hook: PotgRender()
+    implementation: 改逻辑：doingPotgRevive 改为公开的 mod.SamaelPotgRevive，读写处照改；TriggerPotg 不再调用 mod:FlashFade，PotgRender 看到 mod.SamaelPotgRevive 从 nil 变为数值时调用（记在本地变量里，不写回状态）。单机行为不变
+  - point: thanatosis.lua:274 mod:LoadFakeDeathScreen 在 Host 的 MC_POST_PLAYER_UPDATE（:446）里建日记屏的三个 Sprite 并播放音乐，:486 清除；FakeDeathRender（:325）只读这三个文件级 local
+    task: samael-wiring-screens
+    hook: FakeDeathRender()
+    implementation: 改逻辑：假死期间，绘制回调按原条件（fakeDeathUltra 且 floor(fakeDeathPillTime / 2) >= fakeDeathPillLastFrame - 1）创建日记屏，假死结束时清除。音乐、暂停道具和清场留在玩法回调，用独立标记替代对日记屏 Sprite 是否已创建的判断（:442、459）
+  - point: samael_ending.lua:314、342 FinalRoomHandler（MC_POST_UPDATE）里创建 whiteOut、endingSprite 并隐藏 HUD；RenderCutscene（:395）推进它们；Host 还在玩法回调里读 endingSprite 的事件
+    task: samael-wiring-screens
+    hook: RenderCutscene()
+    implementation: 改逻辑：FinalRoomHandler 改写公开状态 mod.SamaelEndingScreen（WhiteOut、Ending 两个布尔），RenderCutscene 发现状态为真而 Sprite 不存在时按原参数创建、推进，Ending 时隐藏 HUD；FinalRoomHandler 读事件前判空，切入结局时清除 WhiteOut，演出结束清除 Ending。清场、Dogma、音乐和成就照旧只在 Host
+  - point: xiii_reversed.lua:289 XiiiReversedEffect（MC_POST_UPDATE）里创建闪白 Sprite，XiiiReversedFlash（:448）推进
+    task: samael-wiring-screens
+    hook: XiiiReversedFlash()
+    implementation: 改逻辑：创建处改为递增公开状态 mod.SamaelFlashSeq.Xiii，XiiiReversedFlash 发现序号与本地记下的不同时按原参数创建 Sprite
+  - point: fragment.lua:1500 mod:FadeIn（由 MC_POST_NEW_ROOM 和 GoToFragment 调用）创建黑色淡入 Sprite，FragmentFadeIn（:1554）推进
+    task: samael-wiring-screens
+    hook: FragmentFadeIn()
+    implementation: 改逻辑：mod:FadeIn 改为递增 mod.SamaelFlashSeq.Fragment，FragmentFadeIn 发现序号变化时按原参数创建 Sprite
+  - point: unlock_popup_renderer.lua:93 PlayUnlockPopup（Host 的 MC_POST_UPDATE）给文件级 local popupSprite 换贴图并播放，同时暂停游戏；RenderPopup（:135）推进
+    task: samael-wiring-screens
+    hook: PlayUnlockPopup(gfx)
+    implementation: 改逻辑：即使 Host 关闭弹窗也要发布 mod.SamaelUnlockPopup（Seq 递增、Gfx 贴图路径）。暂停和 renderingPopup 仍按 Host 的设置处理。换贴图、播放和成就音效移到 RenderPopup，发现序号变化时按本机的 Options.DisplayPopups 决定是否播放
+  - point: fade.lua:176 mod:AddFadingSprite（Host 玩法回调里调用）往文件级 local FadingSprites 加精灵；RenderFadingSprites（:345）推进，并在绘制里 Isaac.Spawn 余烬粒子、写粒子的 GetData
+    task: samael-wiring-screens
+    hook: AddFadingSprite(params)
+    implementation: >-
+      改逻辑：AddFadingSprite 将纯数据追加到公开列表 mod.SamaelFadeEvents，按序保留最近 8 条。每条含递增的 Seq、Template（模板名）、Anm2、Animation、Frame、
+      SpritesheetReplacements（整型层号到贴图路径的稀疏映射）、Position、Velocity 和 Delay（可为负）。按模板在本地恢复图层、粒子和音效参数。
+      RenderFadingSprites 为未见过的 Seq 建精灵；生成余烬粒子和写粒子 GetData 仅限 runsGameplay() 为真时。蜡烛音效照常在两端播放
+  - point: bargaining.lua:1491 mod:InitDeal 建交易显示用的 Sprite（CostSprite、Offer.Sprite），同时经 lib.TestSpawn 生成并移除实体、从道具池取道具；bargaining.lua:1649 每次更新重算故障道具的价格；BargainingDealRenderPrice（:1703）只读带闭包的 bargainingDealData
+    task: samael-wiring-bargaining
+    hook: InitDealDisplay(deal)
+    implementation: >-
+      改逻辑：InitDeal 和价格重算处额外写纯数据的 GetData().bargainingDealDisplay，包含 Offer（Name、Anm2、Overlay、Type、Variant、SubType、Hidden、Quantity）
+      和 Cost（Name、Type、Quantity，价格允许为 0）。新增公开函数 mod:InitDealDisplay(deal)，只按描述建 Sprite，不生成实体、不碰道具池。
+      BargainingDealRenderPrice 在没有 bargainingDealData 时改用 mod:InitDealDisplay 的结果，按描述变化重建。筛选 BARGAINING_DEAL 的 ID 和 Var，不限定子类型（0 和 2 都要覆盖）
+known_limitations:
+  - >-
+    客机打不开 DSS 设置菜单。菜单的回调挂在 RegisterMod("Dead Sea Scrolls (Samael)") 返回的对象上，联机层只放行已声明对象的回调，每个目录只能声明一个对象（IsaacCS mod_api.cpp:320、598）。
+    客机本地菜单需要改输入设备、用意图冻结客机自己的身体、按设置类别区分本地与 Host，收益小（客机能改的只有配色等菜单偏好）而成本大，本次不做，设计见 notes。
+    菜单里的玩法选项、解锁页和两个补发弹窗只在 Host 生效
+  - >-
+    DSS 和暂停界面完成标记都是多个 Mod 内嵌的共用库，运行版本最高的那份（DSS 看 DSSCoreVersion，dssmenucore.lua:3115；PSCM 看 VERSION，pause_screen_completion_marks_api.lua:23）。
+    本拆分只改 Samael 带的那份（DSS 7、PSCM 4）。装了带更高版本的 Mod 时，Host 只冻结自己、客机按本机角色和本机暂停菜单显示便签这几项不生效，退回原来的表现；
+    客机转调便签的回调和 Ending 标记的数据不受影响
+  - 卡牌使用无效时退还卡牌（xiii.lua:124、131，xiii_reversed.lua:51、61 经 lib.RefundInvalidCardUse）压制的是游戏在 MC_USE_CARD 之前已经播出的卡牌语音，联机层已采集，客机仍会听到
+directory_references: []
+notes:
+  - 维护者决定（2026-12-11）：钩子解决不了、需要改游戏逻辑的地方，由接线补丁直接改原代码，不列为已知限制。samael-wiring-screens 和 samael-wiring-bargaining 的接线点都属于这一类
+  - >-
+    镰刀（samael.lua:3944、3991、5048、5062）在 CLIENT_ENTITY_INSTALLED 按刀的 SubType 区分。618 从 Parent 取玩家，619 从 SpawnerEntity 取玩家。
+    持有者存在、款式就绪且未整柄着色时用 loadThrownScytheSprite(player, sprite, true)，复制颜色、缩放、水平翻转和投掷刀的 SpriteOffset。整柄着色和普通刀不重建。
+  - >-
+    棺材（thanatos.lua:11、15、89）同步 EntityPtr.Ref 的实体引用，写回时包装为本机 EntityPtr，断链时清空。
+    Lilith 宝宝（sigil_of_lilith.lua:606–627）按 sigilOfLilithBabyInfo.Name 传名字，客机同时恢复 sigilOfLilithBaby 标记和 lilithBabies() 中的本地条目，消失时一起清除。
+  - >-
+    死神挑战（the_reaper.lua:113）经 GetAllRunData() 读 lostSoulsSaved、lostSoulsKilled，经 GetPersistentData("REAPER_CHALLENGE") 读 mostSoulsSaved、leastSoulsKilled。
+    写回只改这些字段，无记录为 nil，最好记录为 0 时保留 0。暂停标记按稀疏的角色类型号索引，保留 Marks.SAMAEL_ENDING 的 Unlock 和 Hard。
+  - >-
+    离线声明检查没有完整的游戏枚举或原 Mod 常量。以撒和羔羊可回退到 102、273，交易在锁定版 content/entities2.xml:164、166 为 617/2。
+    实机以原 Mod 解析出的实体编号为准。跟班的动态变体可在运行时判断，不能硬编码测试桩里的值。
+  - 注册名是字面量 RegisterMod("Samael", 1)（main.lua:6），mod 同时存进全局 SamaelMod。同目录还注册了 "Dead Sea Scrolls (Samael)" 和 "Pause Screen Completion Marks"
+  - 没有写死的目录名，也没有 luamod。lib.GetCurrentModPath（lib.lua:1061）在运行时从 require 的报错里取 Mod 路径，main.lua:72、content_manager_main.lua:62 用它拼 anm2 路径，_test 副本同样可用
+  - main.lua 用循环 include 加载 samaelscripts，special/teaser.lua 被注释掉，不加载
+  - 3 个运行时回调 ID：hidden_item_manager.lua:72 注册的都是 Host 回调；thanatos.lua:588 为 UniqueMinisaacs 重新注册 Host 回调；lib.lua:550 的调度器只有 the_reaper.lua:37 用到 MC_POST_RENDER 队列，它在 Host 的 MC_POST_PLAYER_INIT 中才懒注册，客机不注册
+  - facts.json 把 memento_mori.lua:474 也列为 samael.lua:3916、3917 的处理函数。注册时取到的是 samael.lua:3903 的函数值，memento_mori.lua 之后重定义的同名函数只注册在 MC_POST_BOMB_UPDATE（memento_mori.lua:512）
+  - 以下客机可达代码只依赖 Host 写、本次不声明的 GetData 键或文件级 local，客机不执行，不接线：samael.lua:776、3903、5000 和 5180 的位置写入；memento_mori.lua:3202、3389；bag_o_bones.lua:294；remembrance_of_the_forgotten.lua:364；ferryman_room.lua:42。以后声明这些键时必须同时加 runsGameplay() 守卫
+  - 假死动画的角色覆盖表 FakeDeathAnimationOverrides 在 Host 的 MC_POST_UPDATE 中由 mod:InitFakeDeathAnimOverrides（thanatosis.lua:46）填充，这个函数公开且可重复调用，samael-death-scenes 在客机场景开始时调用它，不接线
+  - samael-death-scenes 的 data.samael 是以撒（ENTITY_ISAAC）和羔羊（ENTITY_THE_LAMB）身上的玩家引用，要按两种实体各声明一次；playedSound 只在绘制里写，是各端本地的一次性标记，不声明
+  - 客机上 LoadSaveData 不运行（只在 Host 的 MC_POST_PLAYER_INIT 调用），mod.PERSISTENT_DATA 为空表，绘制里的 GetOrInit 会建空子表，无害。死神挑战的最好记录以 Host 存档为准
+  - Host 玩法回调里没有原始键盘输入（thanatosis.lua 的 Input.IsActionPressed 按 player.ControllerIndex 查询，由联机层路由），也没有修改配置表（death_pool.lua:160、xiii_reversed.lua:207 和 325 的 Weight 是 Mod 自己的表）
+  - Host 玩法里取固定玩家的地方（samael.lua:5974 playHallucination、bargaining.lua:770、punishment_of_the_grave.lua:150、unlock_popup_renderer.lua 的 PauseGame）只在 Host 执行，远端玩家触发时作用在 Host 的身体上，与原版本地多人取玩家 1 一致，不接线
+  - remembrance_of_the_forgotten.lua:289 在 fam.Player 为 nil 时回落到 Isaac.GetPlayer(0)；GetBoys（:15）会给 samaelRotfData 补空表，不声明。客机安装和移除遗忘之魂时按 fam.Player 和 fam.InitSeed 维护这张表，供玩家绘制回调（:297）查找跟班
+  - 上游缺陷：the_reaper.lua:34 的 newPlayer 是未定义的全局，死神挑战开局的计划任务会报错；renderActive.lua:260 意外写了全局 currentAnim
+  - 维护者决定（2026-12-11）：暂停界面完成标记做完整适配，DSS 只做“Host 只冻结自己”，客机本地菜单列为已知限制
+  - >-
+    客机转调暂停界面完成标记：骨架把已声明的兼容 Mod 作为 bind 的第四个参数传入，在它上面注册 MC_GET_SHADER_PARAMS，客机上转调全局的 PauseScreenCompletionMarksAPI:Shaderhook(name)。
+    各版本的 Shaderhook 都调用全局最新版本的 EntryPoint，并按帧去重（pause_screen_completion_marks_api.lua:1059），不用给 PSCM 的对象声明
+  - PSCM 的翻页（pause_screen_completion_marks_api.lua:940）仍按 1P 的 ControllerIndex 读左右键。Samael 只有一个自定义标记，只有一页，不接线
+  - 客机上 SaveModData 在 mod.SAVE_STATE 为空时拒绝写入（main.lua:123），客机的 Samael 存档不会被空数据覆盖
+  - 有 REPENTOGON 时 Samael 的常规完成标记经 Isaac.SetCompletionMarks 交给原生暂停界面（main.lua:347，在 PRE_SAVE 和 MC_POST_SAVESLOT_LOAD 里同步）。客机原生暂停界面显示谁的标记取决于联机层，实机验收时顺带看一眼
+  - >-
+    DSS 客机本地菜单的设计（本次不做，以后需要时再拆）：补丁在 DSS 核心里加公开函数 DeadSeaScrollsMenu.ClientRender()（读输入、检查开关、运行菜单），兼容 Mod 在客机 MC_POST_RENDER 里调用；
+    getInput（dssmenucore.lua:312-317）的设备改走钩子，客机读本机键盘（手柄的本机设备号联机层没有接口）；客机菜单开关时发意图，Host 据此冻结该玩家的身体，意图到达前约一个 RTT 方向键仍会移动身体；
+    配色、提示、蜂鸣、按键在客机本地生效、只在本局有效，两个玩法选项声明为 State 只读，解锁页和补发弹窗只在 Host 显示
+  - >-
+    原生同步已覆盖（IsaacCS mod/binding/layouts）：实体 Sprite 的 anm2 和图层贴图（ReplaceSpritesheet）为【资源】，Color、Visible 为【状态】，Parent、SpawnerEntity、EntityFamiliar.Player 为【引用】。
+    镰刀款式、符印、链接激光、Lilith 宝宝、Thanatos 跟班、假死和复活期间隐藏玩家都依赖这些，各功能任务的实机验收顺带核对

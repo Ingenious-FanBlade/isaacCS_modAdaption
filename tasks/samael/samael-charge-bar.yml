@@ -1,0 +1,23 @@
+id: samael-charge-bar
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/charge_bar.lua
+  - adapters/samael/scenarios/charge_bar.lua
+depends_on: [samael-wiring]
+declarations:
+  - { kind: EntityData, name: samaelScytheCharge }
+  - { kind: EntityData, name: samaelScytheMaxCharge }
+  - { kind: EntityData, name: neptunusCharge }
+failure_modes:
+  - 客机上 Samael 头顶的镰刀蓄力条不显示或停在 0
+  - 带 Neptunus 时客机的海王星蓄力条与 Host 不一致
+  - 蓄力的小数部分在客机上被截断
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 两人各自按住攻击蓄力镰刀
+    - 控制台给客机的 Samael Neptunus（giveitem c597）
+  expect: 客机为两名 Samael 都画出蓄力条，进度与 Host 一致，松开攻击后蓄力条消失；拿到 Neptunus 后不攻击时蓄力条逐渐充满，两端一致。关闭联机层后单机与原版一致。
+size: S

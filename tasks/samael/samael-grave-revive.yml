@@ -1,0 +1,21 @@
+id: samael-grave-revive
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/grave_revive.lua
+  - adapters/samael/scenarios/grave_revive.lua
+depends_on: [samael-wiring-screens]
+declarations:
+  - { kind: State, name: SamaelPotgRevive, scope: global }
+  - { kind: EntityData, name: potgReviveLight }
+failure_modes:
+  - 客机在复活期间屏幕不变暗、不重绘玩家
+  - 客机看不到复活光柱
+  - 复活结束后客机屏幕仍然变暗
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 控制台给客机 Punishment of the Grave，让客机受到致命伤
+  expect: 复活开始时客机屏幕先闪白，随后变暗，客机看到光柱落在复活的玩家身上，玩家被重绘在遮罩之上；复活结束后两端屏幕恢复正常。关闭联机层后单机与原版一致。
+size: S

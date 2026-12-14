@@ -1,0 +1,19 @@
+id: samael-fading-sprites
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/fading_sprites.lua
+  - adapters/samael/scenarios/fading_sprites.lua
+depends_on: [samael-wiring-screens, samael-host-only]
+declarations:
+  - { kind: State, name: SamaelFadeEvents, scope: global }
+failure_modes:
+  - 客机看不到死神雕像、Samael 消散等渐隐精灵
+  - Host 连续触发多次渐隐时客机漏掉或截断事件
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 客机控制台服用 Thanatosis 药丸；打掉一座死神雕像；接受一次死亡交易
+  expect: 客机看到与 Host 相同的消散精灵和贴图，听到蜡烛熄灭音效；余烬粒子只有 Host 生成的一份。关闭联机层后单机与原版一致。
+size: S

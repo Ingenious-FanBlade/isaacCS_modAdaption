@@ -1,0 +1,29 @@
+id: samael-scythe-visuals
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/scythe_visuals.lua
+  - adapters/samael/scenarios/scythe_visuals.lua
+depends_on: [samael-wiring]
+declarations:
+  - { kind: EntityData, name: samaelScytheType }
+  - { kind: EntityData, name: samaelScytheColor }
+  - { kind: EntityData, name: samaelScytheShouldColorHandle }
+  - { kind: EntityData, name: samaelPickupActualPos }
+  - { kind: EntityData, name: samaelPickupCountDown }
+local_only:
+  data.samaelScytheKnifeBladeSprite: 投掷镰刀的刀刃是 Host 在玩法回调里建的 Sprite，不能同步；客机在刀实体装好后，按持有者同步来的镰刀款式和颜色用 loadThrownScytheSprite 钩子本地建一份
+  data.samaelLudoBladeSprite: Ludo 镰刀的刀刃，同上，在客机本地建
+failure_modes:
+  - 客机按错误的款式或颜色重建刀刃
+  - 客机把 Ludo 镰刀的刀刃装到错误的持有者上，或为普通刀和整柄着色的镰刀重复绘制刀刃
+  - Host 上投掷镰刀的刀刃被兼容 Mod 改动
+  - 被镰刀抓取的拾取物在客机上闪烁或停在原地
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 控制台给客机 Mom's Knife（giveitem c114）后投掷镰刀，另开一局单独给 Ludovico Technique（giveitem c329）
+    - 给 Brimstone（giveitem c118）改变镰刀颜色，用镰刀勾住一枚硬币
+  expect: 客机看到两人投掷出去的镰刀都有刀刃，款式和颜色与 Host 一致；Ludo 镰刀同样可见；被勾住的硬币在客机上随镰刀移动，不闪烁。关闭联机层后单机与原版一致。
+size: M

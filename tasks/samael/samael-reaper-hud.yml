@@ -1,0 +1,21 @@
+id: samael-reaper-hud
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/reaper_hud.lua
+  - adapters/samael/scenarios/reaper_hud.lua
+depends_on: [samael-wiring]
+declarations:
+  - { kind: State, name: SamaelReaperRun, scope: global, reads: run.lostSouls }
+  - { kind: State, name: SamaelReaperRecord, scope: global, reads: persistent.reaperChallenge }
+failure_modes:
+  - 客机的死神挑战 HUD 停在 0，不随 Host 救下和失去的灵魂数变化
+  - 客机首个房间显示的最好记录与 Host 存档不同
+  - Host 还没有最好记录时客机显示 0 而不是 N/A
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机一起开始挑战 [Samael] The Reaper
+    - 在首个房间停留，然后清理几个房间，救下或放跑迷失的灵魂
+  expect: 首个房间里客机显示的 MOST SAVED 和 LEAST LOST 与 Host 一致，Host 没有记录时两端都是 N/A；之后客机显示的救下和失去的灵魂数随 Host 变化。关闭联机层后单机与原版一致。
+size: S

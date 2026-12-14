@@ -1,0 +1,19 @@
+id: samael-bargaining-deals
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/bargaining_deals.lua
+  - adapters/samael/scenarios/bargaining_deals.lua
+depends_on: [samael-wiring-bargaining]
+declarations:
+  - { kind: EntityData, name: bargainingDealDisplay }
+failure_modes:
+  - 客机上交易实体没有价格和奖励图标
+  - 客机上交易数量错误，或故障道具的价格降为零时仍显示原价
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 控制台给 Spirit of Bargaining，清理房间直到出现交易；再给 TMTRAINER（giveitem c721）
+  expect: 客机在每笔交易上看到与 Host 相同的价格、奖励图标和数量；故障道具的价格变化时客机随之更新；客机上没有多出实体。关闭联机层后单机与原版一致。
+size: S

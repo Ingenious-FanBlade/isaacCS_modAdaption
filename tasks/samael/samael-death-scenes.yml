@@ -1,0 +1,24 @@
+id: samael-death-scenes
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/death_scenes.lua
+  - adapters/samael/scenarios/death_scenes.lua
+depends_on: [samael-wiring-screens, samael-host-only]
+declarations:
+  - { kind: EntityState, name: SamaelFakeDeath, reads: player.fakeDeath }
+  - { kind: EntityData, name: samael, scope: ENTITY_ISAAC }
+  - { kind: EntityData, name: samael, scope: ENTITY_THE_LAMB }
+failure_modes:
+  - 客机上假死的 Samael 没有倒地尸体动画，或假死结束后仍不可见
+  - 客机上服用马丸假死时看不到日记屏
+  - 客机上角色专属的假死动画退回默认动画
+  - 客机击杀以撒或羔羊时听不到 Samael 的 Cut 音效
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 客机控制台服用 Thanatosis 药丸，再服用 Thanatosis 马丸
+    - Host 执行 stage 10a（Cathedral）进入 Boss 房，用 Samael 击杀以撒；再执行 stage 11（Dark Room）击杀羔羊
+  expect: 客机假死期间两端都看到倒地的尸体动画、听到死亡音效，假死结束后身体恢复可见；马丸假死时客机也看到日记屏；以撒和羔羊被 Samael 击杀时客机听到 Cut 音效。关闭联机层后单机与原版一致。
+size: M
