@@ -1,0 +1,28 @@
+id: samael-wiring
+mod: samael
+kind: wiring
+scope:
+  - patches/samael/001-hooks.patch
+  - patches/samael/002-host-only.patch
+  - patches/samael/003-thrown-scythe-sprite.patch
+  - patches/samael/004-lilith-babies.patch
+  - patches/samael/005-sound-suppression.patch
+  - patches/samael/006-dss-local-freeze.patch
+  - patches/samael/007-pause-marks.patch
+depends_on: []
+declarations: []
+failure_modes:
+  - 补丁不能应用到锁定的源码
+  - 打完补丁后单机的加载警告、镰刀传送隐藏、Fragment 传送门或假死演出与原版不同
+  - 打完补丁后单机投掷镰刀、Ludo 镰刀的刀刃或 Sigil of Lilith 宝宝的服装与原版不同
+  - 打完补丁后单机该压制的声音重新出现，或别的声音被误压
+  - 打完补丁后单机或本地多人打开 DSS 菜单时没有冻结全部玩家
+  - 打完补丁后单机暂停界面的 Ending 便签、主动道具 HUD 的暂停变暗或存档里的自定义完成标记与原版不同
+acceptance:
+  trigger:
+    - 在锁定版本应用补丁，关闭兼容 Mod
+    - 以 Samael 开局，按 C 打开 DSS 菜单
+    - 控制台服用 Thanatosis 药丸，并给 Mom's Knife（giveitem c114）、Ludovico Technique（giveitem c329）、Sigil of Lilith
+    - 以 Tainted Samael 开局受伤、暂停并在暂停菜单里上下移动
+  expect: 菜单打开时本地所有玩家都不能动；假死尸体、血雾和骨渣与补丁前一致；投掷镰刀和 Ludo 镰刀的刀刃款式、颜色与补丁前一致；Lilith 宝宝的服装与补丁前一致；Tainted Samael 受伤只播放专属音效，Mom's Knife 激光、渡船房开门和 Fragment 幻象不出声；暂停界面的 Ending 便签和主动道具 HUD 的变暗与补丁前一致；存档读写后自定义完成标记不丢失。
+size: M

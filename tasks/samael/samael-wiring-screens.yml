@@ -1,0 +1,28 @@
+id: samael-wiring-screens
+mod: samael
+kind: wiring
+scope:
+  - patches/samael/008-potg-revive.patch
+  - patches/samael/009-fake-death-screen.patch
+  - patches/samael/010-ending-screen.patch
+  - patches/samael/011-screen-flashes.patch
+  - patches/samael/012-unlock-popup.patch
+  - patches/samael/013-fading-sprites.patch
+depends_on: [samael-wiring]
+declarations: []
+failure_modes:
+  - 补丁不能应用到锁定的源码
+  - 打完补丁后单机 Punishment of the Grave 的复活遮罩、光柱或白色闪光与原版不同
+  - 打完补丁后单机服用 Thanatosis 马丸时日记屏、音乐或暂停与原版不同
+  - 打完补丁后单机的结局过场、白屏或 HUD 隐藏与原版不同
+  - 打完补丁后单机 XIII 逆位的闪白或进出 Fragment 时的淡入与原版不同
+  - 打完补丁后单机解锁成就弹窗的贴图、音效或暂停与原版不同
+  - 打完补丁后单机的渐隐精灵、余烬粒子或蜡烛音效与原版不同
+acceptance:
+  trigger:
+    - 在锁定版本应用补丁，关闭兼容 Mod
+    - 以 Samael 开局，给 Punishment of the Grave 后受到致命伤
+    - 控制台服用 Thanatosis 马丸
+    - 使用 XIII? 卡，进入 Fragment，用 Samael 打通结局，触发一次新解锁
+  expect: 复活遮罩、光柱和开头的白色闪光与补丁前一致；马丸假死的日记屏、音乐和暂停与补丁前一致；结局的白屏、结局动画和隐藏 HUD 与补丁前一致；XIII? 闪白、Fragment 淡入与补丁前一致；解锁弹窗的贴图、成就音效和暂停与补丁前一致；死神雕像和 Samael 消散的渐隐精灵、余烬粒子和蜡烛音效与补丁前一致。
+size: L

@@ -1,0 +1,24 @@
+id: samael-host-only
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/host_only.lua
+  - adapters/samael/scenarios/host_only.lua
+depends_on: [samael-wiring]
+declarations: []
+local_only:
+  mod.SAVE_STATE: 存档只在 Host 读取，客机上恒为 nil；加载失败警告只在 Host 判断和显示，客机上 runsGameplay() 为假，警告直接跳过
+failure_modes:
+  - 客机在绘制回调里执行加载警告、镰刀传送隐藏、传送门同步或死亡演出的副作用
+  - Host 上这些逻辑不再运行
+  - Host 打开 DSS 菜单时冻住了远端玩家
+  - Host 打开 DSS 菜单时没有冻住自己的身体
+  - 加载后切换联机身份时仍按旧身份执行绘制副作用
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 客机控制台服用 Thanatosis 药丸，假死结束后进入 Fragment 入口房间并暂停
+    - Host 按 C 打开 DSS 菜单，两人同时移动
+  expect: 客机不显示“无法读取存档”的警告；客机假死时 Host 和客机上都只有一份血雾和骨渣，客机暂停时地图不变；Host 菜单打开时 Host 的身体不能动，客机照常移动和攻击；关上菜单后两人都能动。关闭联机层后单机与原版一致。
+size: S

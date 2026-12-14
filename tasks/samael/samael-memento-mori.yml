@@ -1,0 +1,25 @@
+id: samael-memento-mori
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/memento_mori.lua
+  - adapters/samael/scenarios/memento_mori.lua
+depends_on: [samael-wiring]
+declarations:
+  - { kind: EntityData, name: mementoMoriSouls }
+  - { kind: EntityData, name: EmojiGlassesEffect }
+  - { kind: EntityData, name: emojiSigilShootAngle }
+  - { kind: EntityData, name: emojiGunFlip }
+  - { kind: EntityData, name: emojiSigilNoFlip }
+  - { kind: EntityData, name: mementoMoriSigilEmojiMovement }
+failure_modes:
+  - 客机上 Memento Mori 口袋道具的灵魂数停在 0
+  - 装了 Fiend Folio 时客机上符印的表情图标与 Host 不同或不动
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Tainted Samael 开局，控制台给客机 Birthright（giveitem c619）
+    - 两端都装 Fiend Folio，给客机 Emoji Glasses
+    - 用 Memento Mori 放出符印，击杀敌人积攒灵魂
+  expect: 客机的口袋道具上显示的灵魂数与 Host 一致，随击杀增加、使用后减少；装了 Emoji Glasses 时符印上的表情图标、朝向和枪的翻转与 Host 一致。关闭联机层后单机与原版一致。
+size: S

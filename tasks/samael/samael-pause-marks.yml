@@ -1,0 +1,22 @@
+id: samael-pause-marks
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/pause_marks.lua
+  - adapters/samael/scenarios/pause_marks.lua
+depends_on: [samael-wiring]
+declarations:
+  - { kind: State, name: SamaelCustomMarkData, scope: global }
+failure_modes:
+  - 客机看不到 Host 存档里已获得的 Ending 标记
+  - 客机暂停界面显示的是 Host 的角色而不是本机角色
+  - 客机的便签和主动道具 HUD 变暗按 Host 的按键推断暂停菜单
+  - 客机暂停时完成标记便签不出现
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 使用测试存档，普通 Samael 与 Tainted Samael 的 Ending 标记不同，记下两者的状态
+    - Host 以 Samael 开局，客机以 Tainted Samael 开局
+    - 客机按 Esc 暂停，在暂停菜单里上下移动并进出选项
+  expect: 客机暂停时出现便签，显示的是 Tainted Samael 一栏的标记，Ending 状态与 Host 存档一致；进入选项子菜单时便签隐藏，退出后重新出现；取消暂停时便签收起，Memento Mori 的 HUD 变暗随之恢复。关闭联机层后单机与原版一致。
+size: M

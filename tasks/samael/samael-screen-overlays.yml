@@ -1,0 +1,24 @@
+id: samael-screen-overlays
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/screen_overlays.lua
+  - adapters/samael/scenarios/screen_overlays.lua
+depends_on: [samael-wiring-screens]
+declarations:
+  - { kind: State, name: SamaelEndingScreen, scope: global }
+  - { kind: State, name: SamaelFlashSeq, scope: global }
+  - { kind: State, name: SamaelUnlockPopup, scope: global }
+failure_modes:
+  - 客机看不到结局过场的白屏和结局动画
+  - 客机看不到 XIII 逆位的闪白或 Fragment 的淡入
+  - 客机看不到解锁成就弹窗，或弹窗贴图与 Host 不同
+  - 同一次演出在客机上重复播放
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 客机使用 XIII? 卡；进入 Fragment
+    - 打通 Samael 的结局房，触发一次新解锁
+  expect: XIII? 的闪白、进出 Fragment 的黑色淡入在两端同时出现且只出现一次；结局时客机也先白屏再播放结局动画并隐藏 HUD；解锁时客机弹出同一张成就贴图，客机按本机的弹窗设置决定是否显示。关闭联机层后单机与原版一致。
+size: S

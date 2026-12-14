@@ -1,0 +1,28 @@
+id: samael-familiar-visuals
+mod: samael
+kind: feature
+scope:
+  - adapters/samael/features/familiar_visuals.lua
+  - adapters/samael/scenarios/familiar_visuals.lua
+depends_on: [samael-wiring]
+declarations:
+  - { kind: EntityState, name: SamaelPlayerCoffin, reads: data.thanatosCoffin }
+  - { kind: EntityState, name: SamaelCoffinChild, reads: data.thanatosCoffin }
+  - { kind: EntityState, name: SamaelCoffinParent, reads: data.thanatosParent }
+  - { kind: EntityState, name: SamaelLilithBaby, reads: data.sigilOfLilithBaby }
+local_only:
+  data.samaelRotfData: 遗忘之魂的 GetBoys 会在客机绘制里给它补空表，声明后会和同步值冲突；客机按跟班的 fam.Player 在本地派生这张表
+  data.sigilOfLilithBabyInfo: 指向文件级 local 表 LilithBabies 的条目，带 Sprite，不能同步；客机按同步来的宝宝名字经 lilithBabies() 钩子查本机的表
+failure_modes:
+  - 客机上玩家与 Thanatos 棺材之间的锁链不显示
+  - 客机上棺材之间的锁链不显示或连错了棺材
+  - 客机上 Sigil of Lilith 宝宝没有戴对应角色的服装
+  - 客机上遗忘之魂的锁链连错玩家或在跟班移除后残留
+  - 单机时兼容 Mod 改动了原 Mod 的钩子
+acceptance:
+  trigger:
+    - Host 与客机都以 Samael 开局
+    - 控制台给客机 Mask of Thanatos 并凑出三口棺材
+    - 给客机 Sigil of Lilith 和 Remembrance of the Forgotten，清理几个房间，观察遗忘之魂出现、移除和换房后的锁链
+  expect: 客机看到客机身体连向第一口棺材、棺材依次相连的锁链，与 Host 一致；Lilith 宝宝戴着对应角色的角和服装；遗忘之魂的锁链连向客机自己的身体而不是 Host 的。关闭联机层后单机与原版一致。
+size: M
